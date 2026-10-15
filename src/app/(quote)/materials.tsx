@@ -68,6 +68,12 @@ export default function MaterialsScreen() {
 
   // Can't continue until they've fetched options and picked one.
   const canContinue = draft.selectedTier !== null && packages !== null;
+  // Said right above the disabled Continue, so it never just sits there greyed.
+  const blockedReason = canContinue
+    ? null
+    : packages === null
+      ? 'Get material options, then pick one to continue.'
+      : 'Pick a package to continue.';
 
   return (
     <QuoteStepScreen
@@ -76,11 +82,18 @@ export default function MaterialsScreen() {
       title="Material options"
       description="Tell us about the work and we'll pull together three options to choose from."
       footer={
-        <StepFooter
-          primaryLabel="Continue"
-          primaryDisabled={!canContinue}
-          onPrimary={() => router.push('/labour')}
-        />
+        <View style={styles.footer}>
+          {blockedReason && (
+            <ThemedText type="caption" themeColor="muted" style={styles.reason}>
+              {blockedReason}
+            </ThemedText>
+          )}
+          <StepFooter
+            primaryLabel="Continue"
+            primaryDisabled={!canContinue}
+            onPrimary={() => router.push('/labour')}
+          />
+        </View>
       }>
       <Section title="About the job">
         {/* Free-text brief — feeds the AI lookup in Phase 3. Return moves on
@@ -258,6 +271,12 @@ function formatDate(iso: string): string {
 }
 
 const styles = StyleSheet.create({
+  footer: {
+    gap: Spacing.two,
+  },
+  reason: {
+    textAlign: 'center',
+  },
   options: {
     gap: Spacing.three,
   },

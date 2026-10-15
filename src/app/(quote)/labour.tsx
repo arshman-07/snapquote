@@ -51,6 +51,14 @@ export default function LabourScreen() {
 
   // Both pieces are required before moving on, matching the other steps.
   const canContinue = days > 0 && rate > 0;
+  // Said right above the disabled Continue, so it never just sits there greyed.
+  const blockedReason = canContinue
+    ? null
+    : days <= 0 && !(rate > 0)
+      ? 'Add days on site and a daily rate to continue.'
+      : days <= 0
+        ? 'Add at least one day on site to continue.'
+        : 'Set a daily rate to continue.';
 
   // Stepper writes the day count straight back to the draft as a string.
   function setDays(next: number) {
@@ -64,11 +72,18 @@ export default function LabourScreen() {
       title="Add labour"
       description="Roughly how many days on site, and your daily rate?"
       footer={
-        <StepFooter
-          primaryLabel="Continue"
-          primaryDisabled={!canContinue}
-          onPrimary={() => router.push('/summary')}
-        />
+        <View style={styles.footer}>
+          {blockedReason && (
+            <ThemedText type="caption" themeColor="muted" style={styles.reason}>
+              {blockedReason}
+            </ThemedText>
+          )}
+          <StepFooter
+            primaryLabel="Continue"
+            primaryDisabled={!canContinue}
+            onPrimary={() => router.push('/summary')}
+          />
+        </View>
       }>
       <Section title="Days on site">
         {/* One adjustable element for VoiceOver (swipe up/down to change);
@@ -171,6 +186,12 @@ export default function LabourScreen() {
 }
 
 const styles = StyleSheet.create({
+  footer: {
+    gap: Spacing.two,
+  },
+  reason: {
+    textAlign: 'center',
+  },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',

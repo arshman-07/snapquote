@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'expo-router';
 import { useRef } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch, type FieldErrors } from 'react-hook-form';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
@@ -12,10 +12,12 @@ import { FallbackNote, QuoteStepScreen } from '@/components/quote-step-screen';
 import { Readout, ReadoutText } from '@/components/readout';
 import { SegmentedControl } from '@/components/segmented-control';
 import { StepFooter } from '@/components/step-footer';
+import { ThemedText } from '@/components/themed-text';
 import { JOB_TYPES, type Unit } from '@/constants/quote';
 import { Spacing } from '@/constants/theme';
 import { useQuoteDraft } from '@/context/quote-draft';
 import { useRoomTypes } from '@/hooks/use-room-types';
+import { announce } from '@/lib/a11y';
 import { isNetworkError } from '@/lib/query-state';
 import { dimensionsSchema, type DimensionsForm } from '@/lib/quote-schema';
 
@@ -51,6 +53,8 @@ export default function DimensionsScreen() {
   const { draft, updateDraft } = useQuoteDraft();
 
   // Keyboard "Next" walks length → width → height; height's key is "Done".
+  // Length's ref is only for focusing it when Continue finds it invalid.
+  const lengthRef = useRef<TextInput>(null);
   const widthRef = useRef<TextInput>(null);
   const heightRef = useRef<TextInput>(null);
 
@@ -97,10 +101,37 @@ export default function DimensionsScreen() {
   const area = l !== null && w !== null ? l * w : null;
   const unitWords = UNIT_WORDS[unit];
 
-  const onContinue = handleSubmit((values) => {
-    updateDraft(values);
-    router.push('/photo');
-  });
+  // Continue is always enabled, so a tap with errors has to explain itself:
+  // every error is now shown inline (handleSubmit marks the form submitted),
+  // and the first one in screen order is announced to VoiceOver — with its
+  // field focused when it has one. The room type has no text field; its error
+  // is rendered under the room pills instead.
+  function onInvalid(errors: FieldErrors<DimensionsForm>) {
+    if (errors.jobType?.message) {
+      announce(errors.jobType.message);
+      return;
+    }
+    const fields = [
+      { name: 'length', label: 'Length', ref: lengthRef },
+      { name: 'width', label: 'Width', ref: widthRef },
+      { name: 'height', label: 'Height', ref: heightRef },
+    ] as const;
+    const first = fields.find((f) => errors[f.name]);
+    if (!first) return;
+    first.ref.current?.focus();
+    announce(`${first.label}: ${errors[first.name]?.message ?? 'check this value.'}`);
+  }
+
+  // Built on tap rather than during render: `onInvalid` touches the field
+  // refs, and the compiler's lint won't let a ref-reading callback be handed
+  // to a function (handleSubmit) while rendering.
+  function onContinue() {
+    void handleSubmit((values) => {
+      updateDraft(values);
+      router.push('/photo');
+    }, onInvalid)();
+  }
+  const jobTypeError = formState.errors.jobType?.message;
 
   return (
     <QuoteStepScreen
@@ -111,7 +142,6 @@ export default function DimensionsScreen() {
       footer={
         <StepFooter
           primaryLabel="Continue"
-          primaryDisabled={!formState.isValid}
           onPrimary={onContinue}
         />
       }>
@@ -132,13 +162,19 @@ export default function DimensionsScreen() {
                   rt.id !== null && jobTypeId !== null ? rt.id === jobTypeId : rt.name === jobType
                 }
                 onPress={() => {
-                  // Set both together, validating so the Continue gate updates.
+                  // Set both together, validating so any error clears at once.
                   setValue('jobTypeId', rt.id, { shouldValidate: true });
                   setValue('jobType', rt.name, { shouldValidate: true });
                 }}
               />
             ))}
           </View>
+        )}
+        {/* Shown after a Continue with no room picked (see onInvalid). */}
+        {jobTypeError && (
+          <ThemedText type="caption" themeColor="danger" accessibilityLiveRegion="polite">
+            {jobTypeError}
+          </ThemedText>
         )}
         {usingFallback && (
           <FallbackNote
@@ -174,6 +210,7 @@ export default function DimensionsScreen() {
           name="length"
           render={({ field, fieldState }) => (
             <Field
+              ref={lengthRef}
               label="Length"
               accessibilityLabel={`Length in ${unitWords.many}`}
               value={field.value}
