@@ -1,37 +1,43 @@
+import { Pencil, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { SlideInDown } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PrimaryButton, SecondaryButton, TextButton } from '@/components/button';
-import { DataInput } from '@/components/data-input';
+import { Key, PrimaryButton, SecondaryButton } from '@/components/button';
 import { Divider } from '@/components/divider';
-import { Panel } from '@/components/panel';
+import { Field } from '@/components/field';
+import { Sheet } from '@/components/panel';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
+import { useLargeText } from '@/hooks/use-large-text';
+import { useReduceMotion } from '@/hooks/use-reduce-motion';
+import { useTheme } from '@/hooks/use-theme';
 
 type QuoteActionsDialogProps = {
   visible: boolean;
   /** Current name, or '' when the quote has never been named. */
   initialName: string;
-  /** What the list currently calls this quote — shown as context in the dialog. */
+  /** What the list currently calls this quote — the sheet's title. */
   label: string;
   saving: boolean;
   deleting: boolean;
   failed: boolean;
   onCancel: () => void;
   onSubmit: (name: string) => void;
-  /** Leave the dialog and open the full five-step editor for this quote. */
+  /** Leave the sheet and open the full five-step editor for this quote. */
   onEdit: () => void;
   /** Ask to delete. The caller owns the confirmation prompt. */
   onDelete: () => void;
 };
 
-// Per-quote actions, opened by tapping a row in either quote list. A floating
-// panel (elevation +2, screwed like every other module) over a dimmed scrim.
+// Per-quote actions, opened by tapping a row in either quote list: a bottom
+// sheet (the app's one elevated surface) over a dimmed backdrop.
 //
 // Renaming is inline because it's the common case. The two heavier actions sit
-// below a divider, ordered by consequence: editing (reversible) above deleting
-// (not). Delete is text-only in `danger` rather than a red fill — a filled red
-// button would compete with Save and invite the mis-tap it exists to warn about.
+// below a hairline as rows, ordered by consequence: editing (reversible) above
+// deleting (not). Delete is red text, not a red fill, so it never competes with
+// Save or invites the mis-tap it exists to warn about.
 //
 // Deliberately dumb: it owns only the text being edited. The mutations, and
 // therefore `saving`/`deleting`/`failed`, belong to the list that opened it.
@@ -47,10 +53,14 @@ export function QuoteActionsDialog({
   onEdit,
   onDelete,
 }: QuoteActionsDialogProps) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const large = useLargeText();
+  const reduceMotion = useReduceMotion();
   const [name, setName] = useState(initialName);
   const busy = saving || deleting;
 
-  // Re-seed each time the dialog opens for a (possibly different) quote — the
+  // Re-seed each time the sheet opens for a (possibly different) quote — the
   // component stays mounted between openings, so state would otherwise be
   // whatever the last edit left behind.
   //
@@ -64,116 +74,179 @@ export function QuoteActionsDialog({
     if (visible) setName(initialName);
   }
 
+  const cancel = (
+    <SecondaryButton
+      label="Cancel"
+      onPress={onCancel}
+      disabled={busy}
+      style={large ? undefined : styles.action}
+    />
+  );
+  const save = (
+    <PrimaryButton
+      label="Save"
+      onPress={() => onSubmit(name)}
+      loading={saving}
+      disabled={deleting}
+      style={large ? undefined : styles.action}
+    />
+  );
+
   return (
     <Modal
       visible={visible}
       transparent
+      // The backdrop fades; the sheet itself slides up (below).
       animationType="fade"
       onRequestClose={onCancel}
       statusBarTranslucent>
-      {/* Tapping the scrim dismisses, matching the platform convention. */}
-      <Pressable style={styles.backdrop} onPress={busy ? undefined : onCancel}>
+      <View style={styles.fill}>
+        {/* The backdrop is a sibling of the sheet, not its parent, so the
+            sheet's controls are never nested inside another pressable (which
+            can collapse them into one VoiceOver element). */}
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: theme.scrim }]}
+          onPress={busy ? undefined : onCancel}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.centre}>
-          {/* Swallow presses inside the sheet so they don't reach the scrim. */}
-          <Pressable onPress={() => {}} style={styles.sheetWrap}>
-            <Panel elevated style={styles.sheet}>
-              <View style={styles.header}>
-                <ThemedText type="heading">Name this quote</ThemedText>
-                <ThemedText type="caption">
-                  Label it however the customer refers to it. Leave it blank to go back to
-                  “{label}”.
-                </ThemedText>
-              </View>
+          style={styles.bottom}
+          // Taps above the sheet fall through to the backdrop.
+          pointerEvents="box-none">
+          <Animated.View
+            // Under Reduce Motion the sheet just appears with the fade.
+            entering={reduceMotion ? undefined : SlideInDown.duration(250)}
+            style={styles.sheetWrap}>
+            <Sheet modal style={styles.sheet}>
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={[
+                  styles.content,
+                  { paddingBottom: insets.bottom + Spacing.four },
+                ]}>
+                <View style={styles.header}>
+                  <ThemedText type="heading" accessibilityRole="header">
+                    {label}
+                  </ThemedText>
+                  <ThemedText type="caption">
+                    Name it however the customer refers to it. Leave it blank to go back to the
+                    room type.
+                  </ThemedText>
+                </View>
 
-              <View style={styles.field}>
-                <ThemedText type="label">Name</ThemedText>
-                <DataInput
+                <Field
+                  label="Name"
                   value={name}
                   onChangeText={setName}
                   onSubmitEditing={() => !busy && onSubmit(name)}
                   placeholder="e.g. Mrs Patel — 14 Oak Ave"
-                  autoFocus
                   autoCapitalize="words"
                   returnKeyType="done"
                   maxLength={120}
+                  error={
+                    failed ? "Couldn't save that. Check your connection and try again." : undefined
+                  }
                 />
-                {failed && (
-                  <ThemedText type="caption" themeColor="danger">
-                    Couldn&apos;t save that — check your connection and try again.
-                  </ThemedText>
+
+                {/* Side by side normally; stacked (Save on top) at large text. */}
+                {large ? (
+                  <View style={styles.column}>
+                    {save}
+                    {cancel}
+                  </View>
+                ) : (
+                  <View style={styles.row}>
+                    {cancel}
+                    {save}
+                  </View>
                 )}
-              </View>
 
-              <View style={styles.actions}>
-                <SecondaryButton
-                  label="Cancel"
-                  onPress={onCancel}
-                  disabled={busy}
-                  style={styles.action}
-                />
-                <PrimaryButton
-                  label="Save"
-                  onPress={() => onSubmit(name)}
-                  loading={saving}
-                  disabled={deleting}
-                  style={styles.action}
-                />
-              </View>
+                <Divider />
 
-              <Divider />
-
-              <View style={styles.secondary}>
-                <TextButton label="Edit the full quote" onPress={onEdit} disabled={busy} />
-                <TextButton
-                  label={deleting ? 'Deleting…' : 'Delete quote'}
-                  onPress={onDelete}
-                  disabled={busy}
-                  tone="danger"
-                />
-              </View>
-            </Panel>
-          </Pressable>
+                <View>
+                  <Key
+                    onPress={onEdit}
+                    disabled={busy}
+                    accessibilityLabel="Edit full quote"
+                    faceStyle={styles.actionRow}>
+                    <Pencil size={20} strokeWidth={2} color={theme.ink} />
+                    <ThemedText type="body" style={styles.actionText}>
+                      Edit full quote
+                    </ThemedText>
+                  </Key>
+                  <Divider inset={Spacing.four + Spacing.two} />
+                  <Key
+                    onPress={onDelete}
+                    disabled={busy}
+                    accessibilityLabel={deleting ? 'Deleting quote' : 'Delete quote'}
+                    accessibilityState={{ busy: deleting }}
+                    faceStyle={styles.actionRow}>
+                    <Trash2 size={20} strokeWidth={2} color={theme.danger} />
+                    <ThemedText type="body" themeColor="danger" style={styles.actionText}>
+                      {deleting ? 'Deleting…' : 'Delete quote…'}
+                    </ThemedText>
+                  </Key>
+                </View>
+              </ScrollView>
+            </Sheet>
+          </Animated.View>
         </KeyboardAvoidingView>
-      </Pressable>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  fill: {
     flex: 1,
-    // Charcoal scrim, so the chassis dims rather than tints.
-    backgroundColor: 'rgba(20, 24, 28, 0.5)',
   },
-  centre: {
+  bottom: {
     flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
+    justifyContent: 'flex-end',
   },
   sheetWrap: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
+    // Leave a strip of backdrop visible even with the keyboard up.
+    maxHeight: '90%',
   },
   sheet: {
+    // Flush with the bottom edge: round only the top corners.
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderTopLeftRadius: Radius.lg,
+    borderTopRightRadius: Radius.lg,
+    padding: 0,
+    // Let the scroll view inside shrink to the wrapper's max height.
+    flexShrink: 1,
+  },
+  content: {
+    padding: Spacing.four,
     gap: Spacing.four,
   },
   header: {
     gap: Spacing.two,
   },
-  field: {
+  row: {
+    flexDirection: 'row',
     gap: Spacing.two,
   },
-  actions: {
-    flexDirection: 'row',
+  column: {
     gap: Spacing.two,
   },
   action: {
     flex: 1,
   },
-  secondary: {
-    gap: Spacing.two,
+  actionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    gap: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  actionText: {
+    flexShrink: 1,
   },
 });

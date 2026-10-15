@@ -1,23 +1,26 @@
 import { useRouter } from 'expo-router';
 import { Fragment, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
+import { Button } from '@/components/button';
+import { EmptyState, ErrorState, LoadingState } from '@/components/data-state';
 import { Divider } from '@/components/divider';
-import { Panel } from '@/components/panel';
+import { Badge } from '@/components/led';
+import { Section } from '@/components/panel';
 import { QuoteActionsDialog } from '@/components/quote-actions-dialog';
 import { QuoteRow, quoteLabel } from '@/components/quote-row';
 import { ThemedText } from '@/components/themed-text';
-import { CURRENCY_CODE } from '@/constants/quote';
 import { Spacing } from '@/constants/theme';
 import { type RecentQuote } from '@/hooks/use-recent-quotes';
 import { useDeleteQuote } from '@/hooks/use-delete-quote';
 import { useUpdateQuote } from '@/hooks/use-update-quote';
+import { isNetworkError } from '@/lib/query-state';
 
-// Hairline-separated list of saved quotes, with tap-to-open actions. Shared by
-// Home (5 newest) and the Quotes tab (all of them) so the row treatment and the
-// action flow can't drift apart between the two.
+// Hairline-separated list of saved quotes, with tap-to-open actions and
+// swipe-to-delete. Shared by Home (5 newest) and the Quotes tab (all of them)
+// so the row treatment and the action flow can't drift apart between the two.
 //
-// Owns the rename and delete mutations plus dialog state; the dialog itself is
+// Owns the rename and delete mutations plus sheet state; the sheet itself is
 // presentational.
 export function QuoteList({ quotes }: { quotes: RecentQuote[] }) {
   const [target, setTarget] = useState<RecentQuote | null>(null);
@@ -36,14 +39,14 @@ export function QuoteList({ quotes }: { quotes: RecentQuote[] }) {
     if (!target) return;
     updateQuote.mutate(
       { id: target.id, customerName: name },
-      // Only dismiss on success — on failure the dialog stays open with the
+      // Only dismiss on success — on failure the sheet stays open with the
       // typed name intact so the user can retry rather than lose it.
       { onSuccess: close },
     );
   }
 
   // Hand off to the wizard, which hydrates itself from the id. Dismiss the
-  // dialog first so returning from the flow doesn't land back on it.
+  // sheet first so returning from the flow doesn't land back on it.
   function edit() {
     const id = target?.id;
     close();
@@ -52,10 +55,11 @@ export function QuoteList({ quotes }: { quotes: RecentQuote[] }) {
 
   // Deletion is unrecoverable — there's no trash and no undo — so it always
   // goes through a destructive confirm naming the quote, never a bare tap.
-  function confirmDelete() {
-    if (!target) return;
-    const { id } = target;
-    const name = quoteLabel(target);
+  // Every delete path (the actions sheet, a row swipe, the VoiceOver "Delete"
+  // action) comes through here with the quote it's about.
+  function confirmDelete(quote: RecentQuote) {
+    const { id } = quote;
+    const name = quoteLabel(quote);
 
     Alert.alert(`Delete “${name}”?`, 'This also removes its line items. It cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
@@ -80,7 +84,11 @@ export function QuoteList({ quotes }: { quotes: RecentQuote[] }) {
       {quotes.map((quote, index) => (
         <Fragment key={quote.id}>
           {index > 0 && <Divider />}
-          <QuoteRow quote={quote} onPress={() => setTarget(quote)} />
+          <QuoteRow
+            quote={quote}
+            onPress={() => setTarget(quote)}
+            onDelete={() => confirmDelete(quote)}
+          />
         </Fragment>
       ))}
 
@@ -94,82 +102,123 @@ export function QuoteList({ quotes }: { quotes: RecentQuote[] }) {
         onCancel={close}
         onSubmit={submit}
         onEdit={edit}
-        onDelete={confirmDelete}
+        onDelete={() => target && confirmDelete(target)}
       />
     </View>
   );
 }
 
 /**
- * A saved-quotes list mounted on its own panel, with the stamped section header
- * and every non-happy state (loading / error / empty) handled in one place, so
- * Home and the Quotes tab can't drift apart.
+ * A saved-quotes list as a page section, with every non-happy state handled
+ * in one place so Home and the Quotes tab can't drift apart: a labelled
+ * spinner, cached rows kept visible (with an inline notice) when a refresh
+ * fails, a full error with Retry when nothing is cached (worded for being offline when the request
+ * never reached the server), and an empty state with a way forward.
  *
- * No mock fallback anywhere: fake history with fake totals would mislead, so an
- * error just says so.
+ * No mock fallback anywhere: fake history with fake totals would mislead, so
+ * an error just says so.
  */
 export function QuoteListPanel({
-  label,
+  title,
   quotes,
   isLoading,
   isError,
-  errorText,
-  emptyText,
+  error,
+  onRetry,
+  retrying,
+  loadingLabel,
+  errorTitle,
+  emptyMessage,
+  onStart,
 }: {
-  label: string;
+  /** Section heading; omit when the navigation bar already names the list. */
+  title?: string;
   quotes: RecentQuote[];
   isLoading: boolean;
   isError: boolean;
-  errorText: string;
-  emptyText: string;
+  /** The query's error, used only to choose offline wording. */
+  error: unknown;
+  /** Refetch the query. */
+  onRetry: () => void;
+  retrying: boolean;
+  loadingLabel: string;
+  errorTitle: string;
+  emptyMessage: string;
+  /** Offer "Start a new quote" in the empty state (omit when one is already on screen). */
+  onStart?: () => void;
 }) {
   return (
-    <Panel style={styles.panel}>
-      <View style={styles.header}>
-        <ThemedText type="label">{label}</ThemedText>
-        {/* Currency stated once here so the rows can show bare figures. */}
-        {quotes.length > 0 && <ThemedText type="label">{CURRENCY_CODE}</ThemedText>}
-      </View>
-      <Divider />
-
+    <Section title={title}>
+      {/* Rows win over the error: a failed refresh keeps the quotes already
+          loaded on screen, with a small notice above them. The full error
+          state only shows when there is nothing cached to fall back on. */}
       {isLoading ? (
-        <View style={styles.status}>
-          <ActivityIndicator />
-        </View>
-      ) : isError ? (
-        <ThemedText type="caption" style={styles.message}>
-          {errorText}
-        </ThemedText>
+        <LoadingState label={loadingLabel} />
       ) : quotes.length > 0 ? (
-        <QuoteList quotes={quotes} />
+        <>
+          {isError && (
+            <RefreshFailed offline={isNetworkError(error)} onRetry={onRetry} retrying={retrying} />
+          )}
+          <QuoteList quotes={quotes} />
+        </>
+      ) : isError ? (
+        <ErrorState
+          title={errorTitle}
+          offline={isNetworkError(error)}
+          onRetry={onRetry}
+          retrying={retrying}
+        />
       ) : (
-        <ThemedText type="caption" style={styles.message}>
-          {emptyText}
-        </ThemedText>
+        <EmptyState
+          title="No quotes yet"
+          message={emptyMessage}
+          actionLabel={onStart ? 'Start a new quote' : undefined}
+          onAction={onStart}
+        />
       )}
-    </Panel>
+    </Section>
+  );
+}
+
+// The inline notice for a refresh that failed while older rows are still on
+// screen: says the list may be out of date (and why, when offline), with Retry.
+// Announced politely so VoiceOver users hear it without losing their place.
+function RefreshFailed({
+  offline,
+  onRetry,
+  retrying,
+}: {
+  offline: boolean;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  return (
+    <View style={styles.notice}>
+      {offline && <Badge label="Offline" />}
+      <ThemedText
+        type="caption"
+        accessibilityLiveRegion="polite"
+        accessibilityRole="alert"
+        style={styles.noticeText}>
+        {offline
+          ? "Can't reach the server, so this list may be out of date."
+          : "Couldn't refresh, so this list may be out of date."}
+      </ThemedText>
+      <Button variant="plain" label="Retry" onPress={onRetry} loading={retrying} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    // Rows bring their own vertical padding; keep the panel's lighter so the
-    // first and last rows don't float.
-    paddingVertical: Spacing.three,
+  notice: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: Spacing.two,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    // Clear the corner screws, which sit 12pt in from the top.
-    paddingTop: Spacing.two,
-  },
-  status: {
-    paddingVertical: Spacing.three,
-    alignItems: 'flex-start',
-  },
-  message: {
-    paddingVertical: Spacing.three,
+  noticeText: {
+    flexShrink: 1,
+    flexGrow: 1,
+    flexBasis: 160,
   },
 });
