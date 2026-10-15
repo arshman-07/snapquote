@@ -1,13 +1,17 @@
-import { Stack, useGlobalSearchParams } from 'expo-router';
+import { Stack, useGlobalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { TextButton } from '@/components/button';
+import { ErrorState, LoadingState } from '@/components/data-state';
+import { QuoteCancelButton } from '@/components/quote-step-screen';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { QuoteDraftProvider, useQuoteDraft } from '@/context/quote-draft';
 import { useQuote } from '@/hooks/use-quote';
+import { useTheme } from '@/hooks/use-theme';
 import { draftFromQuote } from '@/lib/quote-payload';
+import { isNetworkError } from '@/lib/query-state';
 
 // The multi-step quote wizard. Wrapping the inner Stack in QuoteDraftProvider
 // gives every step a shared draft to read from and write to, so data
@@ -19,7 +23,9 @@ import { draftFromQuote } from '@/lib/quote-payload';
 //   /new-quote?id=123   — hydrated from a saved quote (edit)
 //
 // Screens are auto-registered from the route files in this folder; we only set
-// shared options here. Each screen draws its own header, so headers are off.
+// shared options here. Every step gets a standard navigation bar: the flow's
+// title, the native Back on steps 2–5, and Cancel (discard) — leading on the
+// first step, trailing after it, where Back takes the leading slot.
 export default function QuoteLayout() {
   return (
     <QuoteDraftProvider>
@@ -29,12 +35,14 @@ export default function QuoteLayout() {
 }
 
 // Lives inside the provider so it can seed the draft. Holds the flow behind a
-// spinner until an edited quote is loaded — rendering the steps first would
-// briefly show an empty form and let the user start typing into a draft that's
-// about to be replaced.
+// loading screen until an edited quote is loaded — rendering the steps first
+// would briefly show an empty form and let the user start typing into a draft
+// that's about to be replaced.
 function QuoteFlow() {
   const params = useGlobalSearchParams<{ id?: string }>();
   const { editingId, hydrate } = useQuoteDraft();
+  const router = useRouter();
+  const theme = useTheme();
 
   // Latch the id from the entry URL. Later steps (/photo, /materials, …) carry
   // no params, so reading it live would lose it the moment the user advances.
@@ -82,27 +90,56 @@ function QuoteFlow() {
   const awaitingHydration = editId !== null && hydratedId !== editId;
 
   if (awaitingHydration) {
+    // No nav bar yet (the Stack isn't mounted), so this screen carries its own
+    // way out. Closing here never loses anything: nothing has been loaded.
     return (
-      <ThemedView style={styles.centre}>
-        {quoteQuery.isError ? (
-          <ThemedText type="caption">
-            Couldn&apos;t open that quote — close and try again.
-          </ThemedText>
-        ) : (
-          <ActivityIndicator />
-        )}
-      </ThemedView>
+      <SafeAreaView style={[styles.fill, { backgroundColor: theme.background }]}>
+        <View style={styles.centre}>
+          {quoteQuery.isError ? (
+            <ErrorState
+              title="Couldn't open this quote"
+              offline={isNetworkError(quoteQuery.error)}
+              onRetry={() => void quoteQuery.refetch()}
+              retrying={quoteQuery.isFetching}
+            />
+          ) : (
+            <LoadingState label="Opening quote…" />
+          )}
+          <TextButton label="Close" onPress={() => router.dismissTo('/')} />
+        </View>
+      </SafeAreaView>
     );
   }
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <Stack
+      screenOptions={({ route }) => ({
+        headerShown: true,
+        title: editId !== null ? 'Edit quote' : 'New quote',
+        // Every step shares one title, so the back button's "New quote" label
+        // would just repeat it; a plain chevron reads cleaner.
+        headerBackButtonDisplayMode: 'minimal',
+        // Cancel takes the leading slot on the first step (nothing to go back
+        // to) and the trailing slot after it, beside the native Back.
+        ...(route.name === 'new-quote'
+          ? { headerLeft: () => <QuoteCancelButton /> }
+          : { headerRight: () => <QuoteCancelButton /> }),
+      })}
+    />
+  );
 }
 
 const styles = StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
   centre: {
     flex: 1,
-    alignItems: 'center',
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: MaxContentWidth,
     justifyContent: 'center',
+    gap: Spacing.two,
     padding: Spacing.four,
   },
 });

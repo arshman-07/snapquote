@@ -1,18 +1,17 @@
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { ExternalLink } from 'lucide-react-native';
-import { Fragment, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Circle, CircleCheck, ExternalLink } from 'lucide-react-native';
+import { Fragment, useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { SecondaryButton } from '@/components/button';
+import { Key, SecondaryButton } from '@/components/button';
 import { Divider } from '@/components/divider';
 import { Field } from '@/components/field';
-import { Led } from '@/components/led';
-import { Panel } from '@/components/panel';
+import { Section } from '@/components/panel';
 import { QuoteStepScreen } from '@/components/quote-step-screen';
 import { StepFooter } from '@/components/step-footer';
 import { ThemedText } from '@/components/themed-text';
-import { CURRENCY_CODE, formatAmount } from '@/constants/quote';
+import { CURRENCY_CODE, formatAmount, moneyLabel } from '@/constants/quote';
 import {
   buildMaterialPackages,
   type MaterialLineItem,
@@ -20,7 +19,9 @@ import {
 } from '@/constants/materials-mock';
 import { Radius, Spacing } from '@/constants/theme';
 import { getArea, useQuoteDraft } from '@/context/quote-draft';
-import { useShadows, useTheme } from '@/hooks/use-theme';
+import { useLargeText } from '@/hooks/use-large-text';
+import { useTheme } from '@/hooks/use-theme';
+import { announce } from '@/lib/a11y';
 
 // Mirrors MAX_TEXT.material_brief in directus/extensions/quote-payload-validator.
 // The server rejects a longer brief with a 400 on every save, so the field stops
@@ -32,12 +33,16 @@ const MAX_BRIEF_LENGTH = 5000;
 // the options come from a deterministic mock; Phase 3 swaps in a Directus call
 // that runs the AI + retailer lookup. The response shape is identical either way.
 //
-// Each package is a price-tag panel hung from a punched hole; the chosen one is
-// backlit with an accent ring and a lit "Selected" LED.
+// The packages are a pick-one group. The chosen one gets a heavier ink border,
+// a filled checkmark and the word "Selected" — never colour alone, and not
+// orange: the progress bar is this step's one accent.
 export default function MaterialsScreen() {
   const router = useRouter();
   const { draft, updateDraft } = useQuoteDraft();
   const area = getArea(draft);
+
+  // Return on the brief hops to the ZIP field.
+  const zipRef = useRef<TextInput>(null);
 
   // If a tier is already chosen (e.g. returning from a later step), rebuild the
   // packages immediately so the selection is visible without re-fetching.
@@ -50,10 +55,14 @@ export default function MaterialsScreen() {
 
   function getOptions() {
     setLoading(true);
+    // The button only changes its label, so tell VoiceOver what's happening.
+    announce('Finding material options');
     // Phase 1: simulate the server round-trip so the loading UX is real.
     setTimeout(() => {
-      setPackages(buildMaterialPackages({ jobType: draft.jobType, area, unit: draft.unit }));
+      const next = buildMaterialPackages({ jobType: draft.jobType, area, unit: draft.unit });
+      setPackages(next);
       setLoading(false);
+      announce(`${next.length} material options ready`);
     }, 700);
   }
 
@@ -63,7 +72,7 @@ export default function MaterialsScreen() {
   return (
     <QuoteStepScreen
       step={3}
-      overline={draft.jobType ?? 'New quote'}
+      overline={draft.jobType ?? undefined}
       title="Material options"
       description="Tell us about the work and we'll pull together three options to choose from."
       footer={
@@ -71,69 +80,76 @@ export default function MaterialsScreen() {
           primaryLabel="Continue"
           primaryDisabled={!canContinue}
           onPrimary={() => router.push('/labour')}
-          onBack={() => router.back()}
         />
       }>
-      {/* Free-text brief — feeds the AI lookup in Phase 3. */}
-      <Field
-        label="Describe the work"
-        value={draft.materialBrief}
-        onChangeText={(materialBrief) => updateDraft({ materialBrief })}
-        placeholder={briefPlaceholder(draft.jobType)}
-        multiline
-        maxLength={MAX_BRIEF_LENGTH}
-      />
+      <Section title="About the job">
+        {/* Free-text brief — feeds the AI lookup in Phase 3. Return moves on
+            to the ZIP rather than adding a new line. */}
+        <Field
+          label="Describe the work"
+          value={draft.materialBrief}
+          onChangeText={(materialBrief) => updateDraft({ materialBrief })}
+          onNext={() => zipRef.current?.focus()}
+          placeholder={briefPlaceholder(draft.jobType)}
+          multiline
+          maxLength={MAX_BRIEF_LENGTH}
+        />
 
-      {/* Optional ZIP — regional pricing once the lookup is real. */}
-      <Field
-        label="ZIP code (optional)"
-        value={draft.materialZip}
-        onChangeText={(materialZip) => updateDraft({ materialZip })}
-        placeholder="e.g. 78701"
-        keyboardType="number-pad"
-        maxLength={5}
-        suffix="for local pricing"
-      />
+        {/* Optional ZIP — regional pricing once the lookup is real. */}
+        <Field
+          ref={zipRef}
+          label="ZIP code (optional)"
+          accessibilityHint="Used for local pricing"
+          value={draft.materialZip}
+          onChangeText={(materialZip) => updateDraft({ materialZip })}
+          placeholder="e.g. 78701"
+          keyboardType="number-pad"
+          returnKeyType="done"
+          maxLength={5}
+        />
+        <ThemedText type="caption" themeColor="muted">
+          Used for local prices.
+        </ThemedText>
+      </Section>
 
       {/* Fetch / refresh options. Secondary, not primary — "Continue" in the
           footer is this screen's primary action and there is only ever one. */}
       <SecondaryButton
         label={loading ? 'Finding materials…' : packages ? 'Refresh options' : 'Get material options'}
         onPress={getOptions}
-        disabled={loading}
+        loading={loading}
       />
 
-      {/* Three package cards. */}
+      {/* Phase 3: a failed lookup gets an ErrorState with Retry here. */}
+
       {packages && !loading && (
-        <View style={styles.results}>
-          <View style={styles.resultsHeader}>
-            <ThemedText type="label">Options</ThemedText>
-            <ThemedText type="label">{CURRENCY_CODE}</ThemedText>
+        <Section title="Options">
+          <View accessibilityRole="radiogroup" accessibilityLabel="Material package" style={styles.options}>
+            {packages.map((pkg) => (
+              <PackageOption
+                key={pkg.tier}
+                pkg={pkg}
+                selected={draft.selectedTier === pkg.tier}
+                onSelect={() => updateDraft({ selectedTier: pkg.tier })}
+              />
+            ))}
           </View>
 
-          {packages.map((pkg) => (
-            <PackageCard
-              key={pkg.tier}
-              pkg={pkg}
-              selected={draft.selectedTier === pkg.tier}
-              onSelect={() => updateDraft({ selectedTier: pkg.tier })}
-            />
-          ))}
-
           <ThemedText type="caption" themeColor="muted" style={styles.freshness}>
-            AI estimate · approximate prices, as of {formatDate(packages[0].pricedAt)}
+            Prices in {CURRENCY_CODE} · AI estimate, approximate as of{' '}
+            {formatDate(packages[0].pricedAt)}
           </ThemedText>
-        </View>
+        </Section>
       )}
     </QuoteStepScreen>
   );
 }
 
-// One selectable package, styled as a hanging price tag: a punched hole at
-// the top, header (title / tagline / subtotal), the itemized list separated by
-// grooves, and a select key. The chosen card keeps its panel shadow and gains an
-// accent backlight ring plus a lit "Selected" LED — never colour alone.
-function PackageCard({
+// One selectable package. The header row is the radio VoiceOver lands on
+// ("Standard, 1,240 dollars, radio button, checked"); the line items below it
+// stay separately reachable so their "Buy at" links work. Sighted users can
+// tap anywhere on the card to pick it.
+function PackageOption({
   pkg,
   selected,
   onSelect,
@@ -143,31 +159,45 @@ function PackageCard({
   onSelect: () => void;
 }) {
   const theme = useTheme();
-  const shadows = useShadows();
 
   return (
-    <Panel
-      screws={false}
+    <Pressable
+      onPress={onSelect}
+      // Touch target only; the header Key below is the accessible radio.
+      accessible={false}
       style={[
         styles.card,
-        selected && { boxShadow: `${shadows.card}, 0px 0px 0px 2px ${theme.accent}` },
+        { backgroundColor: theme.surface },
+        selected
+          ? { borderColor: theme.ink, borderWidth: 2, padding: Spacing.three - 1 }
+          : { borderColor: theme.inputBorder, borderWidth: 1 },
       ]}>
-      {/* Hanging hole punched through the tag. */}
-      <View
-        style={[styles.hole, { backgroundColor: theme.recessed, boxShadow: shadows.dimple }]}
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-      />
-
-      <View style={styles.cardHeader}>
+      <Key
+        onPress={onSelect}
+        accessibilityRole="radio"
+        accessibilityLabel={`${pkg.title}, ${moneyLabel(pkg.subtotal)}. ${pkg.tagline}`}
+        accessibilityState={{ selected, checked: selected }}
+        faceStyle={styles.cardHeader}>
+        {selected ? (
+          <CircleCheck size={24} strokeWidth={2} color={theme.ink} />
+        ) : (
+          <Circle size={24} strokeWidth={1.5} color={theme.inputBorder} />
+        )}
         <View style={styles.cardHeading}>
           <ThemedText type="heading">{pkg.title}</ThemedText>
           <ThemedText type="caption">{pkg.tagline}</ThemedText>
+          {selected && (
+            <ThemedText type="label" themeColor="ink">
+              Selected
+            </ThemedText>
+          )}
         </View>
         <ThemedText type="heading" tabular>
           {formatAmount(pkg.subtotal)}
         </ThemedText>
-      </View>
+      </Key>
+
+      <Divider />
 
       <View style={styles.items}>
         {pkg.items.map((item, i) => (
@@ -177,48 +207,42 @@ function PackageCard({
           </Fragment>
         ))}
       </View>
-
-      {selected ? (
-        <View style={styles.selectedRow}>
-          <Led tone="accent" label="Selected" />
-        </View>
-      ) : (
-        <SecondaryButton label="Select this package" onPress={onSelect} />
-      )}
-    </Panel>
+    </Pressable>
   );
 }
 
-// A single material line: name + price, a plain-English explanation, the
-// quantity, and a tappable "Buy at <retailer>" link. The link is ink with an
-// external-link glyph rather than accent: red fails contrast at caption size.
+// A single material line: name | price (stacked at large text sizes), a
+// plain-English explanation, the quantity, and a "Buy at <retailer>" link.
 function LineItem({ item }: { item: MaterialLineItem }) {
   const theme = useTheme();
+  const stacked = useLargeText();
 
   return (
     <View style={styles.item}>
-      <View style={styles.itemHeader}>
-        <ThemedText type="bodyBold" style={styles.itemName}>
+      <View style={[styles.itemHeader, stacked && styles.stacked]}>
+        <ThemedText type="bodyBold" style={!stacked && styles.itemName}>
           {item.name}
         </ThemedText>
-        <ThemedText type="body" tabular>
+        <ThemedText type="body" tabular accessibilityLabel={moneyLabel(item.price)}>
           {formatAmount(item.price)}
         </ThemedText>
       </View>
       <ThemedText type="caption">{item.explanation}</ThemedText>
-      <View style={styles.itemMeta}>
-        <ThemedText type="label">{item.quantity}</ThemedText>
-        <Pressable
-          accessibilityRole="link"
-          hitSlop={Spacing.three}
-          onPress={() => void WebBrowser.openBrowserAsync(item.url)}
-          style={({ pressed }) => [styles.buyLink, pressed && styles.pressed]}>
-          <ThemedText type="caption" themeColor="ink" style={styles.buyLinkText}>
-            Buy at {item.retailer}
-          </ThemedText>
-          <ExternalLink size={14} strokeWidth={2} color={theme.ink} />
-        </Pressable>
-      </View>
+      <ThemedText type="caption" themeColor="muted">
+        {item.quantity}
+      </ThemedText>
+      <Key
+        onPress={() => void WebBrowser.openBrowserAsync(item.url)}
+        accessibilityRole="link"
+        accessibilityLabel={`Buy ${item.name} at ${item.retailer}`}
+        accessibilityHint="Opens in browser"
+        style={styles.buyLink}
+        faceStyle={styles.buyLinkFace}>
+        <ThemedText type="label" themeColor="ink">
+          Buy at {item.retailer}
+        </ThemedText>
+        <ExternalLink size={14} strokeWidth={2} color={theme.ink} />
+      </Key>
     </View>
   );
 }
@@ -234,36 +258,23 @@ function formatDate(iso: string): string {
 }
 
 const styles = StyleSheet.create({
-  results: {
-    gap: Spacing.four,
-  },
-  resultsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  options: {
+    gap: Spacing.three,
   },
   card: {
-    gap: Spacing.three,
-    // Room for the hanging hole above the header.
-    paddingTop: Spacing.five + Spacing.two,
-  },
-  hole: {
-    position: 'absolute',
-    top: Spacing.three,
-    alignSelf: 'center',
-    width: 12,
-    height: 12,
-    borderRadius: Radius.full,
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderRadius: Radius.lg,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     gap: Spacing.three,
   },
   cardHeading: {
     flex: 1,
-    gap: Spacing.one,
+    gap: Spacing.half,
   },
   items: {
     gap: Spacing.three,
@@ -276,33 +287,22 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.three,
   },
+  stacked: {
+    flexDirection: 'column',
+    gap: Spacing.half,
+  },
   itemName: {
     flex: 1,
   },
-  itemMeta: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingTop: Spacing.one,
-  },
+  // Start-aligned, so the 44pt target hugs the link instead of spanning the row.
   buyLink: {
+    alignSelf: 'flex-start',
+  },
+  buyLinkFace: {
     flexDirection: 'row',
-    alignItems: 'center',
     gap: Spacing.one,
-  },
-  buyLinkText: {
-    fontWeight: '600',
-  },
-  selectedRow: {
-    minHeight: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   freshness: {
     textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.6,
   },
 });
