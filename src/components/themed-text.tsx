@@ -1,3 +1,4 @@
+import { type Ref } from 'react';
 import { StyleSheet, Text, type TextProps } from 'react-native';
 
 import { type ThemeColor } from '@/constants/theme';
@@ -33,6 +34,8 @@ export type TextType =
   | 'code';
 
 export type ThemedTextProps = TextProps & {
+  /** Forwarded to the Text, e.g. to move VoiceOver focus to a heading. */
+  ref?: Ref<Text>;
   type?: TextType;
   themeColor?: ThemeColor;
   /**

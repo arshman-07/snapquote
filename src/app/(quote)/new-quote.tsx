@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'expo-router';
 import { useRef } from 'react';
 import { Controller, useForm, useWatch, type FieldErrors } from 'react-hook-form';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
 import { LoadingState } from '@/components/data-state';
@@ -57,6 +57,8 @@ export default function DimensionsScreen() {
   const lengthRef = useRef<TextInput>(null);
   const widthRef = useRef<TextInput>(null);
   const heightRef = useRef<TextInput>(null);
+  // The Room heading, so a missing room can move VoiceOver focus there.
+  const roomLabelRef = useRef<Text>(null);
 
   // Room types come from Directus. While loading we show a spinner; on error /
   // offline — or when the server answers with an empty list — we fall back to
@@ -68,7 +70,9 @@ export default function DimensionsScreen() {
     serverRoomTypes.length > 0
       ? serverRoomTypes.map((rt) => ({ id: rt.id, name: rt.name }))
       : JOB_TYPES.map((name) => ({ id: null, name }));
-  const usingFallback = roomTypesQuery.isError;
+  // A failed refresh keeps the room types already loaded; only say "default
+  // list" when that's really what's showing.
+  const usingFallback = roomTypesQuery.isError && serverRoomTypes.length === 0;
   const emptyFallback = roomTypesQuery.isSuccess && serverRoomTypes.length === 0;
 
   // RHF owns the form locally, seeded from the draft so values survive
@@ -108,6 +112,9 @@ export default function DimensionsScreen() {
   // is rendered under the room pills instead.
   function onInvalid(errors: FieldErrors<DimensionsForm>) {
     if (errors.jobType?.message) {
+      // Move VoiceOver to the Room heading, so the pills are right there,
+      // then say what's missing.
+      if (roomLabelRef.current) AccessibilityInfo.sendAccessibilityEvent(roomLabelRef.current, 'focus');
       announce(errors.jobType.message);
       return;
     }
@@ -146,7 +153,10 @@ export default function DimensionsScreen() {
         />
       }>
       {/* Room type — a pick-one group of pills, fetched from Directus. */}
-      <Section title="Room">
+      <Section>
+        <ThemedText ref={roomLabelRef} type="label" accessibilityRole="header">
+          Room
+        </ThemedText>
         {roomTypesQuery.isLoading ? (
           <LoadingState label="Loading room types…" />
         ) : (
@@ -162,6 +172,9 @@ export default function DimensionsScreen() {
                   rt.id !== null && jobTypeId !== null ? rt.id === jobTypeId : rt.name === jobType
                 }
                 onPress={() => {
+                  // Re-tapping the selected room changes nothing (and mustn't
+                  // mark an edited quote as changed by filling in its id).
+                  if (rt.name === jobType) return;
                   // Set both together, validating so any error clears at once.
                   setValue('jobTypeId', rt.id, { shouldValidate: true });
                   setValue('jobType', rt.name, { shouldValidate: true });

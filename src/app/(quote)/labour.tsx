@@ -41,7 +41,9 @@ export default function LabourScreen() {
   // offers sensible chips. The custom rate field works regardless.
   const ratesQuery = useLabourRates();
   const liveRates = ratesQuery.data?.map((r) => r.daily_rate) ?? [];
-  const usingFallback = ratesQuery.isError || (ratesQuery.isSuccess && liveRates.length === 0);
+  // A failed refresh keeps rates already loaded; the defaults only stand in
+  // when there's nothing from the server to show.
+  const usingFallback = liveRates.length === 0 && (ratesQuery.isError || ratesQuery.isSuccess);
   const ratePresets: readonly number[] = usingFallback ? LABOUR_RATE_PRESETS : liveRates;
 
   const days = parseInt(draft.labourDays || '0', 10) || 0;
@@ -62,6 +64,9 @@ export default function LabourScreen() {
 
   // Stepper writes the day count straight back to the draft as a string.
   function setDays(next: number) {
+    // Already at zero: don't write "0" over an untouched "" (it would mark a
+    // fresh draft as changed with nothing visible).
+    if (next < 0 && days <= 0) return;
     updateDraft({ labourDays: String(Math.max(0, next)) });
   }
 
@@ -81,6 +86,9 @@ export default function LabourScreen() {
           <StepFooter
             primaryLabel="Continue"
             primaryDisabled={!canContinue}
+            // VoiceOver hears the reason with the dimmed button, not only as a
+            // separate caption it may never reach.
+            primaryHint={blockedReason ?? undefined}
             onPrimary={() => router.push('/summary')}
           />
         </View>
@@ -126,9 +134,10 @@ export default function LabourScreen() {
           <LoadingState label="Loading rates…" />
         ) : (
           <View accessibilityRole="radiogroup" accessibilityLabel="Daily rate" style={styles.chipRow}>
-            {ratePresets.map((preset) => (
+            {ratePresets.map((preset, i) => (
               <Chip
-                key={preset}
+                // Index too: the server could return the same rate twice.
+                key={`${preset}-${i}`}
                 label={`${formatAmount(preset)} / day`}
                 accessibilityLabel={`${moneyLabel(preset)} per day`}
                 selected={String(preset) === draft.labourDayRate}
@@ -138,7 +147,7 @@ export default function LabourScreen() {
             ))}
           </View>
         )}
-        {ratesQuery.isError && (
+        {ratesQuery.isError && liveRates.length === 0 && (
           <FallbackNote
             message={
               isNetworkError(ratesQuery.error)

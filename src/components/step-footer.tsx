@@ -9,6 +9,8 @@ type StepFooterProps = {
   onPrimary: () => void;
   primaryDisabled?: boolean;
   primaryLoading?: boolean;
+  /** Spoken with the primary button, e.g. why it's disabled. */
+  primaryHint?: string;
   // When provided, a "Back" button sits beside the primary button. Omitted on
   // the first step.
   onBack?: () => void;
@@ -22,6 +24,7 @@ export function StepFooter({
   onPrimary,
   primaryDisabled,
   primaryLoading,
+  primaryHint,
   onBack,
 }: StepFooterProps) {
   const stacked = useLargeText();
@@ -32,6 +35,7 @@ export function StepFooter({
       onPress={onPrimary}
       disabled={primaryDisabled}
       loading={primaryLoading}
+      accessibilityHint={primaryHint}
       style={stacked ? undefined : styles.primary}
     />
   );

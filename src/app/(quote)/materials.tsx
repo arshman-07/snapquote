@@ -88,6 +88,9 @@ export default function MaterialsScreen() {
           <StepFooter
             primaryLabel="Continue"
             primaryDisabled={!canContinue}
+            // VoiceOver hears the reason with the dimmed button, not only as a
+            // separate caption it may never reach.
+            primaryHint={blockedReason ?? undefined}
             onPrimary={() => router.push('/labour')}
           />
         </View>
@@ -167,6 +170,9 @@ function PackageOption({
   onSelect: () => void;
 }) {
   const theme = useTheme();
+  // At large text sizes the subtotal moves under the title instead of
+  // squeezing it from the side.
+  const stacked = useLargeText();
 
   return (
     <Pressable
@@ -194,15 +200,22 @@ function PackageOption({
         <View style={styles.cardHeading}>
           <ThemedText type="heading">{pkg.title}</ThemedText>
           <ThemedText type="caption">{pkg.tagline}</ThemedText>
+          {stacked && (
+            <ThemedText type="heading" tabular>
+              {formatAmount(pkg.subtotal)}
+            </ThemedText>
+          )}
           {selected && (
             <ThemedText type="label" themeColor="ink">
               Selected
             </ThemedText>
           )}
         </View>
-        <ThemedText type="heading" tabular>
-          {formatAmount(pkg.subtotal)}
-        </ThemedText>
+        {!stacked && (
+          <ThemedText type="heading" tabular>
+            {formatAmount(pkg.subtotal)}
+          </ThemedText>
+        )}
       </Key>
 
       <Divider />
