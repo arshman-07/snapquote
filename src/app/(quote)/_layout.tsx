@@ -1,10 +1,17 @@
-import { Stack, useGlobalSearchParams, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import {
+  Stack,
+  useGlobalSearchParams,
+  useNavigation,
+  useRouter,
+  type NativeStackNavigationOptions,
+} from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TextButton } from '@/components/button';
 import { ErrorState, LoadingState } from '@/components/data-state';
+import { QuoteBaselineContext, isQuoteDirty } from '@/components/quote-baseline';
 import { QuoteCancelButton } from '@/components/quote-step-screen';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { QuoteDraftProvider, useQuoteDraft } from '@/context/quote-draft';
@@ -40,7 +47,7 @@ export default function QuoteLayout() {
 // that's about to be replaced.
 function QuoteFlow() {
   const params = useGlobalSearchParams<{ id?: string }>();
-  const { editingId, hydrate } = useQuoteDraft();
+  const { draft, editingId, hydrate } = useQuoteDraft();
   const router = useRouter();
   const theme = useTheme();
 
@@ -89,6 +96,29 @@ function QuoteFlow() {
 
   const awaitingHydration = editId !== null && hydratedId !== editId;
 
+  // What "unsaved changes" is measured against. Editing: the loaded quote as a
+  // draft — the same thing `hydrate` seeded the draft with. Creating: null
+  // (measured against the empty draft instead). Derived in render; the
+  // latches and the hydrate effect above don't change.
+  const baseline = useMemo(
+    () => (editId !== null && quoteQuery.data ? draftFromQuote(quoteQuery.data) : null),
+    [editId, quoteQuery.data],
+  );
+  // Nothing can be lost while an edited quote is still loading.
+  const dirty = !awaitingHydration && isQuoteDirty(draft, baseline);
+
+  // Block swipe-down dismissal while there are unsaved changes, so they can't
+  // be thrown away without the Cancel → Discard confirm. This layout is the
+  // `(quote)` screen of the root Stack (which presents it as a modal), so its
+  // own navigation object is the one whose options control that gesture. On
+  // iOS, `gestureEnabled: false` on a modal stops the sheet being pulled down.
+  const navigation = useNavigation<{
+    setOptions: (options: Partial<NativeStackNavigationOptions>) => void;
+  }>();
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: !dirty });
+  }, [navigation, dirty]);
+
   if (awaitingHydration) {
     // No nav bar yet (the Stack isn't mounted), so this screen carries its own
     // way out. Closing here never loses anything: nothing has been loaded.
@@ -112,20 +142,22 @@ function QuoteFlow() {
   }
 
   return (
-    <Stack
-      screenOptions={({ route }) => ({
-        headerShown: true,
-        title: editId !== null ? 'Edit quote' : 'New quote',
-        // Every step shares one title, so the back button's "New quote" label
-        // would just repeat it; a plain chevron reads cleaner.
-        headerBackButtonDisplayMode: 'minimal',
-        // Cancel takes the leading slot on the first step (nothing to go back
-        // to) and the trailing slot after it, beside the native Back.
-        ...(route.name === 'new-quote'
-          ? { headerLeft: () => <QuoteCancelButton /> }
-          : { headerRight: () => <QuoteCancelButton /> }),
-      })}
-    />
+    <QuoteBaselineContext value={baseline}>
+      <Stack
+        screenOptions={({ route }) => ({
+          headerShown: true,
+          title: editId !== null ? 'Edit quote' : 'New quote',
+          // Every step shares one title, so the back button's "New quote" label
+          // would just repeat it; a plain chevron reads cleaner.
+          headerBackButtonDisplayMode: 'minimal',
+          // Cancel takes the leading slot on the first step (nothing to go back
+          // to) and the trailing slot after it, beside the native Back.
+          ...(route.name === 'new-quote'
+            ? { headerLeft: () => <QuoteCancelButton /> }
+            : { headerRight: () => <QuoteCancelButton /> }),
+        })}
+      />
+    </QuoteBaselineContext>
   );
 }
 

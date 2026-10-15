@@ -5,10 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Key } from '@/components/button';
 import { KeyboardRevealContext } from '@/components/keyboard-reveal';
+import { isQuoteDirty, useQuoteBaseline } from '@/components/quote-baseline';
 import { StepProgress } from '@/components/step-progress';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { isDraftDirty, useQuoteDraft } from '@/context/quote-draft';
+import { useQuoteDraft } from '@/context/quote-draft';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -170,10 +171,13 @@ export function QuoteStepScreen({
 // Confirm only when there's something to lose. An untouched draft closes
 // straight away — a dialog there is pure friction — but any entered value
 // gets a destructive confirm, since nothing in this flow is persisted until
-// Done and closing would silently bin it.
+// Done and closing would silently bin it. When editing, "untouched" means
+// unchanged from the quote as it was loaded (see `quote-baseline.tsx`) — the
+// same test that blocks swipe-down dismissal.
 export function useCloseQuote() {
   const router = useRouter();
   const { draft, reset } = useQuoteDraft();
+  const baseline = useQuoteBaseline();
 
   function leave() {
     reset();
@@ -181,11 +185,15 @@ export function useCloseQuote() {
   }
 
   return function close() {
-    if (!isDraftDirty(draft)) {
+    if (!isQuoteDirty(draft, baseline)) {
       leave();
       return;
     }
-    Alert.alert('Discard this quote?', "You haven't saved it yet, so your progress will be lost.", [
+    // Editing keeps the saved quote; only the changes go.
+    const [title, message] = baseline
+      ? ['Discard your changes?', 'The saved quote stays as it was.']
+      : ['Discard this quote?', "You haven't saved it yet, so your progress will be lost."];
+    Alert.alert(title, message, [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: leave },
     ]);
