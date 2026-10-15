@@ -28,9 +28,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#E0E5EC",
+          "backgroundColor": "#FAFAF9",
           "dark": {
-            "backgroundColor": "#2B3036"
+            "backgroundColor": "#18181B"
           },
           "android": {
             "image": "./assets/images/splash-icon.png",
@@ -39,7 +39,6 @@
         }
       ],
       "expo-secure-store",
-      "expo-font",
       "expo-image",
       "expo-status-bar",
       "expo-web-browser"

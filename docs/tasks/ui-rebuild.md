@@ -1,7 +1,8 @@
 # UI rebuild — native iOS (HIG), presentation only
 
 > Branch `ui-rebuild`, off `main` at `fdc1a00`. One commit per phase.
-> **Phase 0 (this audit) — done 2026-10-15. Waiting for the maintainer's go-ahead before Phase 1.**
+> **Phase 0 (audit) — done 2026-10-15.** Decisions recorded in §10.
+> **Phase 1 (tokens, primitives, contrast script) — built 2026-10-15; waiting on the phone check.** See §11.
 
 Replaces the Industrial Skeuomorphism look (keys, screws, vents, LEDs, backlit readouts,
 neumorphic shadows, Inter + JetBrains Mono) with a native-feeling iPhone UI.
@@ -453,3 +454,84 @@ Deprecated shims keep every screen compiling. Gate: lint + tsc + contrast script
 - VoiceOver on the changed screen;
 - Dynamic Island / home-indicator clearance;
 - the keyboard Next chain on Dimensions.
+
+---
+
+## 10. Decisions (maintainer, 2026-10-15)
+
+1. **Accent budget.** The progress bar is orange. A repeated badge type counts as one accent
+   element. The selected tier is an ink border + checkmark (not orange).
+2. **Status.** Draft = orange text badge; Final = no badge; Offline / Photo added = neutral
+   badges. Every quote row's `accessibilityLabel` includes its status ("Draft" or "Final").
+3. **All six behaviour-adjacent fixes approved**, each as **its own commit**, separate from
+   the visual work:
+   - **Splash hold:** keep the overlay up until the restore completes. **Don't change the
+     restore logic or add a timeout.** → follow-up below.
+   - **Swipe-down block:** "dirty" is measured against the **hydrated baseline** in edit mode,
+     not against an empty draft.
+   - **Keep loaded quotes on refresh failure:** the global 401 → login handling
+     (`lib/query.ts` `QueryCache.onError`) must still fire. The report must say how to re-test it.
+   - **Enabled submit:** on tap with errors, focus the first invalid field and announce the
+     error to VoiceOver. Disable only while submitting.
+   - Pinned wizard footer; empty room-types fallback (as proposed).
+4. **Large titles: use native ones via a per-tab `Stack`.** Confirmed supported on SDK 57
+   (2026-10-15):
+   - The Native Tabs docs recommend nesting a native `<Stack />` inside each tab for headers.
+   - `NativeStackNavigationOptions.headerLargeTitleEnabled` exists (`headerLargeTitle` is deprecated).
+   - The title collapses on scroll only when the screen's `ScrollView` fills the screen and sets
+     `contentInsetAdjustmentBehavior="automatic"`.
+   - Phase 2 moves `(tabs)/index.tsx` and `quotes.tsx` into per-tab Stack groups. URLs are
+     unchanged, because groups don't appear in paths.
+
+Also:
+- **Swipe-to-delete is never the only delete path.** It stays in the actions menu, and rows
+  expose `accessibilityActions` (delete) for VoiceOver.
+- **Text on orange isn't banned by rule.** Each pair is declared in `ContrastPairs` and the
+  script decides. Fields get an `inputBorder` token that passes 3:1.
+
+### Follow-ups
+
+- **Splash hold on a slow network (from decision 3).** The overlay now waits for the session
+  restore, and the restore has no timeout by decision. On a slow or hanging connection
+  (server reachable but not answering), the user sees the splash for as long as
+  `directus.refresh()` takes, with no feedback. Revisit with a timeout or a "Still
+  connecting…" line if this shows up in testing.
+
+---
+
+## 11. Phase 1 — what was built
+
+- **Tokens** (`constants/theme.ts`):
+  - The palette from the brief, plus `inputBorder` (#8F8984 / #71717A, 3.31–3.67:1) and `scrim`.
+  - `ContrastPairs` and `DecorativeTokens` drive the script.
+  - `Radius.md`/`lg` = 10/12, plus `MinTouchTarget` (44) and `LargeTextScale` (1.3).
+- **Deprecated shims, removed in Phase 4:**
+  - `recessed`/`groove` colour aliases;
+  - transparent `Shadows.card/floating/recessed/dimple` (only `sheet` is real);
+  - `ScreenColors.text`;
+  - `fontFor()` → `undefined` (system font).
+- **Contrast script:** `scripts/check-contrast.mjs`.
+  - Parses `theme.ts` with the TypeScript compiler, checks 36 combinations (17 token pairs per scheme, plus the deprecated camera-icon colour), and fails on any token that is neither checked nor decorative.
+  - Wired into `npm run lint`.
+  - Negative-tested: a too-light `muted` fails with exit 1.
+- **Fonts:** Inter / JetBrains Mono, the `useFonts` gate and the `expo-font` plugin are removed. The splash colours are the new backgrounds.
+- **Root layout:** wrapped in `GestureHandlerRootView`. The navigation theme uses the new tokens, with ink as the tint.
+- **Primitives:**
+  - `ThemedText` uses HIG sizes on the system font, with no fixed line heights; `tabular` → `tabular-nums`.
+  - `Button`: primary / secondary / plain / destructive, with a haptic on primary only. Loading keeps the label. Disabled uses a readable muted label.
+  - `Key`: a plain 44pt pressable with no haptic.
+  - `Section` / `Sheet` (`Panel` remains as a shim).
+  - `Divider` is a hairline.
+  - `Badge` (`Led` remains as a shim; an unlabelled LED renders nothing).
+  - `Chip` is an ink-filled checked pill.
+  - New `SegmentedControl` (radiogroup; stacks at large text).
+  - `DataInput` / `Field` keep the ref / onNext / reveal / accessory-bar behaviour, with a ≥3:1 border and an ink focus border. The label is the input's accessibility label and the error is its hint.
+  - `Readout` is large-number typography (40pt figure, never shrink-to-fit).
+  - `StepProgress` is a label + a 4pt bar (no animation under Reduce Motion).
+  - `StepFooter` stacks at large text.
+- **Shared helpers for the screen phases:**
+  - `moneyLabel()` ("4,820 dollars");
+  - `announce()` (`lib/a11y.ts`);
+  - `isNetworkError()` (`lib/query-state.ts`);
+  - `LoadingState` / `EmptyState` / `ErrorState` (`components/data-state.tsx`);
+  - `useReduceMotion()`, `useLargeText()`.

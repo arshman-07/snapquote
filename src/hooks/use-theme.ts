@@ -9,7 +9,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 /**
  * The active scheme. `useColorScheme` is 'light' | 'dark' | null | undefined —
  * null/undefined both mean "not yet known", so anything that isn't explicitly
- * dark falls back to light (the canonical look).
+ * dark falls back to light.
  */
 export function useScheme(): Scheme {
   return useColorScheme() === 'dark' ? 'dark' : 'light';
@@ -20,7 +20,7 @@ export function useTheme() {
   return Colors[useScheme()];
 }
 
-/** Neumorphic `boxShadow` strings for the active scheme (see `Shadows`). */
+/** `boxShadow` strings for the active scheme. Only `sheet` is a real shadow. */
 export function useShadows() {
   return Shadows[useScheme()];
 }

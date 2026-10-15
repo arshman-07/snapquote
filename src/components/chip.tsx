@@ -1,18 +1,19 @@
+import { Check } from 'lucide-react-native';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Key } from '@/components/button';
-import { Led } from '@/components/led';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 /**
- * One option in a pick-one group (room type, units, labour rate, account type).
- * A latching key with an indicator LED: the chosen one stays pressed into the
- * panel and its lamp lights, like a radio selector on a piece of equipment.
+ * One option in a pick-one group of pills (room type, rate preset). Selected
+ * is an ink fill with a checkmark, so the state reads by shape and colour, and
+ * it's exposed as a checked radio for VoiceOver. Wrap a set of chips in a view
+ * with `accessibilityRole="radiogroup"` and a label naming the choice.
  *
- * Every chip carries a lens, lit or not, so selecting one never changes its
- * width — and selection is also exposed as `accessibilityState.selected`, so
- * it is never conveyed by colour alone.
+ * For two or three mutually exclusive modes (ft/m, account type) use
+ * `SegmentedControl` instead.
  */
 export function Chip({
   label,
@@ -20,25 +21,38 @@ export function Chip({
   onPress,
   tabular,
   style,
+  accessibilityLabel,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
-  /** Figures in the legend (prices) — set in mono. */
+  /** Figures in the label (prices) get tabular digits. */
   tabular?: boolean;
-  /** Outer layout, e.g. `{ flex: 1 }` to make a full-width segment. */
   style?: StyleProp<ViewStyle>;
+  /** Spoken label when the visible one reads badly ("300 / day"). */
+  accessibilityLabel?: string;
 }) {
+  const theme = useTheme();
+
   return (
     <Key
       onPress={onPress}
-      latched={selected}
       accessibilityRole="radio"
-      accessibilityState={{ selected }}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ selected, checked: selected }}
       style={style}
-      faceStyle={styles.face}>
-      <Led tone={selected ? 'accent' : 'off'} size={7} />
-      <ThemedText type="bodyBold" themeColor={selected ? 'ink' : 'body'} tabular={tabular}>
+      faceStyle={[
+        styles.face,
+        selected
+          ? { backgroundColor: theme.ink, borderColor: theme.ink }
+          : { backgroundColor: theme.surface, borderColor: theme.inputBorder },
+      ]}>
+      {selected && <Check size={16} strokeWidth={2.5} color={theme.background} />}
+      <ThemedText
+        type="bodyBold"
+        themeColor={selected ? 'background' : 'ink'}
+        tabular={tabular}
+        style={styles.label}>
         {label}
       </ThemedText>
     </Key>
@@ -48,9 +62,14 @@ export function Chip({
 const styles = StyleSheet.create({
   face: {
     flexDirection: 'row',
-    gap: Spacing.two,
-    minHeight: 48,
+    gap: Spacing.one,
     paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
     borderRadius: Radius.md,
+    borderWidth: 1,
+  },
+  label: {
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

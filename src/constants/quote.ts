@@ -49,3 +49,10 @@ export function formatAmount(amount: number): string {
 export function formatMoney(amount: number): string {
   return `$${formatAmount(amount)}`;
 }
+
+// What VoiceOver should say for an amount: "4,820 dollars", "1 dollar". Use as
+// the `accessibilityLabel` of any element that shows money, so a bare figure
+// ("4,820") or a symbol ("$4,820") is never left to the screen reader to guess.
+export function moneyLabel(amount: number): string {
+  return `${formatAmount(amount)} ${Math.round(amount) === 1 ? 'dollar' : 'dollars'}`;
+}

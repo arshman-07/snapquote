@@ -1,214 +1,233 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
+  View,
   type AccessibilityRole,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import Animated, { cubicBezier } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
-import { Motion, Radius, Spacing } from '@/constants/theme';
-import { useShadows, useTheme } from '@/hooks/use-theme';
+import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { keyClick } from '@/lib/haptics';
-
-const mechanical = cubicBezier(...Motion.springCurve);
 
 type KeyProps = {
   onPress: () => void;
   children: ReactNode;
   /**
-   * chassis — a grey key moulded from the same plastic as the page
-   * accent   — the safety-orange key; the one thing on screen to press
-   * ghost    — no key at all until touched, then it sinks into a well
+   * @deprecated The skeuomorphic key variants are gone — every `Key` is now a
+   * plain pressable. Accepted (and ignored) until the screen passes remove it.
    */
   variant?: 'chassis' | 'accent' | 'ghost';
-  /**
-   * Held down. For toggles, chips and segments: a latched key stays pressed
-   * into the panel, the way a physical radio button does.
-   */
-  latched?: boolean;
   disabled?: boolean;
   /** Layout for the outer touch target (flex, margins, width). */
   style?: StyleProp<ViewStyle>;
-  /** Shape of the key face itself (height, padding, radius). */
+  /** Shape of the pressable face (padding, radius, alignment). */
   faceStyle?: StyleProp<ViewStyle>;
   accessibilityRole?: AccessibilityRole;
   accessibilityLabel?: string;
-  accessibilityState?: { selected?: boolean; busy?: boolean };
+  accessibilityHint?: string;
+  accessibilityState?: { selected?: boolean; checked?: boolean; busy?: boolean };
   hitSlop?: number;
 };
 
 /**
- * A physical key. The building block for every pressable control.
- *
- * Pressing obeys the physics: the face travels down `Motion.keyTravel` and its
- * shadow flips from raised to inset, over a fast sprung curve, with a haptic
- * click. Both properties are driven by Reanimated CSS transitions, so the key
- * just declares its up/down look and Reanimated animates between them.
+ * The base pressable for icon buttons, rows and anything that isn't a labelled
+ * `Button`. At least 44×44pt, dims while pressed (an opacity change, so it's
+ * fine under Reduce Motion), and fires no haptic — haptics are reserved for
+ * primary actions.
  */
 export function Key({
   onPress,
   children,
-  variant = 'chassis',
-  latched = false,
   disabled,
   style,
   faceStyle,
   accessibilityRole = 'button',
   accessibilityLabel,
+  accessibilityHint,
   accessibilityState,
   hitSlop,
 }: KeyProps) {
-  const theme = useTheme();
-  const shadows = useShadows();
-  const [held, setHeld] = useState(false);
-  const down = (held && !disabled) || latched;
-
-  // Per-variant look in the up and down positions.
-  const face: ViewStyle =
-    variant === 'accent'
-      ? {
-          backgroundColor: theme.accent,
-          borderColor: 'rgba(255,255,255,0.2)',
-          borderWidth: 1,
-          boxShadow: down ? shadows.accentPressed : shadows.accentKey,
-        }
-      : variant === 'ghost'
-        ? {
-            backgroundColor: down ? theme.recessed : 'transparent',
-            boxShadow: down ? shadows.recessed : 'none',
-          }
-        : {
-            backgroundColor: theme.background,
-            boxShadow: down ? shadows.pressed : shadows.key,
-          };
-
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => {
-        setHeld(true);
-        keyClick();
-      }}
-      onPressOut={() => setHeld(false)}
       disabled={disabled}
       hitSlop={hitSlop}
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!disabled, ...accessibilityState }}
       style={style}>
-      <Animated.View
-        style={[
-          styles.face,
-          face,
-          {
-            transform: [{ translateY: down ? Motion.keyTravel : 0 }],
-            transitionProperty: ['transform', 'boxShadow', 'backgroundColor'],
-            transitionDuration: Motion.press,
-            transitionTimingFunction: mechanical,
-          },
-          disabled && styles.inactive,
-          faceStyle,
-        ]}>
-        {children}
-      </Animated.View>
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.face,
+            pressed && !disabled && styles.pressed,
+            disabled && styles.keyDisabled,
+            faceStyle,
+          ]}>
+          {children}
+        </View>
+      )}
     </Pressable>
   );
 }
+
+export type ButtonVariant = 'primary' | 'secondary' | 'plain' | 'destructive';
 
 type ButtonProps = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  /** Shows a spinner beside the label and marks the button busy. */
   loading?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+  /** Overrides the spoken label when the visible one needs context. */
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
 };
 
 /**
- * The primary action — the safety-orange key. There should be exactly one of
- * these visible at a time: it is the screen's "press here".
+ * A labelled button.
+ *
+ * primary      ink fill, background-coloured label (inverts in dark mode); the
+ *              one main action. Light haptic on press.
+ * secondary    surface fill with an outline; the alternative action.
+ * plain        text only; tertiary actions.
+ * destructive  text only in `danger`; delete, discard.
+ *
+ * Disabled buttons keep a readable label (muted text, not faded opacity), and a
+ * loading button keeps its label so it never loses its accessible name.
  */
-export function PrimaryButton({ label, onPress, disabled, loading, style }: ButtonProps) {
+export function Button({
+  label,
+  onPress,
+  variant = 'primary',
+  disabled,
+  loading,
+  style,
+  accessibilityLabel,
+  accessibilityHint,
+}: ButtonProps & { variant?: ButtonVariant }) {
   const theme = useTheme();
-  const inactive = disabled || loading;
+  const inactive = !!disabled || !!loading;
+  const filled = variant === 'primary' || variant === 'secondary';
+
+  // Face and label colours per variant, with a readable disabled look.
+  const face: ViewStyle =
+    variant === 'primary'
+      ? inactive && !loading
+        ? { backgroundColor: 'transparent', borderColor: theme.inputBorder, borderWidth: 1 }
+        : { backgroundColor: theme.ink }
+      : variant === 'secondary'
+        ? { backgroundColor: theme.surface, borderColor: theme.inputBorder, borderWidth: 1 }
+        : {};
+  // A loading primary keeps its ink fill, so its label keeps the fill's colour.
+  const labelColor = disabled && !loading
+    ? 'muted'
+    : variant === 'primary'
+      ? 'background'
+      : variant === 'destructive'
+        ? 'danger'
+        : 'ink';
 
   return (
-    <Key
-      variant="accent"
-      onPress={onPress}
+    <Pressable
+      onPress={() => {
+        if (variant === 'primary') keyClick();
+        onPress();
+      }}
       disabled={inactive}
-      accessibilityState={{ busy: !!loading }}
-      style={style}
-      faceStyle={styles.button}>
-      {loading ? (
-        <ActivityIndicator color={theme.onAccent} />
-      ) : (
-        <ThemedText type="button" themeColor="onAccent">
-          {label}
-        </ThemedText>
+      hitSlop={filled ? undefined : Spacing.one}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: inactive, busy: !!loading }}
+      style={style}>
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.button,
+            filled ? styles.filled : styles.unfilled,
+            face,
+            pressed && styles.pressed,
+          ]}>
+          {loading && (
+            <ActivityIndicator
+              color={variant === 'primary' ? theme.background : theme.ink}
+              accessibilityElementsHidden
+            />
+          )}
+          <ThemedText type="button" themeColor={labelColor} style={styles.label}>
+            {label}
+          </ThemedText>
+        </View>
       )}
-    </Key>
+    </Pressable>
   );
 }
 
-/** Lower-emphasis action — a grey chassis key. Pairs with PrimaryButton. */
-export function SecondaryButton({ label, onPress, disabled, style }: ButtonProps) {
-  return (
-    <Key onPress={onPress} disabled={disabled} style={style} faceStyle={styles.button}>
-      <ThemedText type="button">{label}</ThemedText>
-    </Key>
-  );
+/** The screen's main action: ink fill. */
+export function PrimaryButton(props: ButtonProps) {
+  return <Button {...props} variant="primary" />;
+}
+
+/** The alternative action: outlined. */
+export function SecondaryButton(props: ButtonProps) {
+  return <Button {...props} variant="secondary" />;
 }
 
 /**
- * A tertiary action (skip, cancel, "use a different account"). A flat printed
- * legend with no key under it until touched — it should recede.
- *
- * `tone="danger"` colours it with the `danger` stop for destructive actions.
- * Destructive still means flat, not a red key: a filled red button competes
- * with the primary action and invites the mis-tap it warns about.
+ * A tertiary action (skip, cancel, sign out). `tone="danger"` makes it the
+ * destructive variant: red text, still no fill, so it never competes with the
+ * primary action.
  */
 export function TextButton({
-  label,
-  onPress,
-  disabled,
-  style,
   tone = 'default',
+  ...props
 }: ButtonProps & { tone?: 'default' | 'danger' }) {
-  return (
-    <Key
-      variant="ghost"
-      onPress={onPress}
-      disabled={disabled}
-      hitSlop={Spacing.two}
-      style={style}
-      faceStyle={styles.text}>
-      <ThemedText type="button" themeColor={tone === 'danger' ? 'danger' : 'body'}>
-        {label}
-      </ThemedText>
-    </Key>
-  );
+  return <Button {...props} variant={tone === 'danger' ? 'destructive' : 'plain'} />;
 }
 
 const styles = StyleSheet.create({
   face: {
+    minHeight: MinTouchTarget,
+    minWidth: MinTouchTarget,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  button: {
-    minHeight: 52,
-    borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.four,
+  pressed: {
+    opacity: 0.6,
   },
-  text: {
-    minHeight: 48,
-    borderRadius: Radius.md,
+  // Icon keys (steppers, close) dim when unavailable. Labelled text should use
+  // `Button`, whose disabled label stays at full contrast.
+  keyDisabled: {
+    opacity: 0.4,
+  },
+  button: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    minWidth: MinTouchTarget,
+    borderRadius: Radius.lg,
+  },
+  filled: {
+    minHeight: 50,
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.two,
+  },
+  unfilled: {
+    minHeight: MinTouchTarget,
     paddingHorizontal: Spacing.three,
   },
-  inactive: {
-    opacity: 0.45,
+  label: {
+    // Long labels at large text sizes wrap instead of clipping.
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

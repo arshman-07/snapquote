@@ -1,167 +1,158 @@
 /**
  * Design tokens for the whole app.
  *
- * Direction: Industrial Skeuomorphism. The UI is a physical device: a matte
- * plastic chassis (the page) with panels bolted onto it, keys that depress,
- * data slots recessed into the surface, and LEDs for status. Depth comes from
- * paired shadows lit from the TOP-LEFT — highlight on the top/left edge, shadow
- * on the bottom/right. Never break that light direction.
+ * Direction: native iOS, following Apple's Human Interface Guidelines. The
+ * system font, semantic text sizes, grouping by spacing and hairline dividers,
+ * no decorative shadows. Every colour has a light and a dark value and the app
+ * follows the system appearance.
  *
- * Typography is Inter for reading and JetBrains Mono for anything numeric or
- * stamped (labels, prices, inputs). Every token has a light AND a dark stop —
- * light is the canonical workshop-grey look; dark is a charcoal control panel
- * lit by the same rules.
+ * Accent discipline: orange is for indicators only — the wizard's progress
+ * bar, status badges, and (as text) badge legends. Primary buttons are ink,
+ * not orange. Aim for at most one accent element per screen (a repeated badge
+ * type counts as one).
+ *
+ * Contrast is enforced, not assumed: `scripts/check-contrast.mjs` (part of
+ * `npm run lint`) reads `Colors`, `ContrastPairs` and `DecorativeTokens` from
+ * this file and fails the lint step if any declared pair drops below its
+ * minimum. When you put one token on another in a new way, declare the pair
+ * here and let the script decide.
  */
 
 import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    /** Chassis — the base plastic every screen is mounted on (level 0). */
-    background: '#E0E5EC',
-    /** Recessed wells — inputs, screens, grooves (level -1). */
-    recessed: '#D1D9E6',
-    /** Primary text: charcoal ink, softer than pure black. */
-    ink: '#2D3436',
-    /** Secondary text — supporting copy that is still meant to be read. */
-    body: '#4A5568',
-    /** Labels, hints, placeholders. Still AA (≈4.9:1) on the chassis. */
-    muted: '#566173',
-    /** Dividers and outlines where a groove would be too heavy. */
-    hairline: '#BABECC',
-    /** The shadowed (upper) lip of a machined groove. */
-    groove: '#BABECC',
-    /** The lit (lower) lip of a groove — the highlight half of the light pair. */
-    highlight: '#FFFFFF',
-    /**
-     * Safety orange / Braun red. The "emergency stop" of the palette: primary
-     * keys, active LEDs, the progress pipe, selection. Nothing decorative.
-     */
-    accent: '#FF4757',
-    /** Text/icons on an `accent` fill. */
-    onAccent: '#FFFFFF',
-    /**
-     * Validation and failure text. Deliberately a deeper, browner red than the
-     * accent so an error never reads as "this is the button to press".
-     */
-    danger: '#B0302A',
-    /** "Online / OK" LED. */
-    success: '#22C55E',
-    /** "Attention / draft" LED. */
-    warning: '#F59E0B',
+    /** The page. */
+    background: '#FAFAF9',
+    /** Grouped content, sheets, text fields. */
+    surface: '#FFFFFF',
+    /** Primary text, and the fill of primary buttons. */
+    ink: '#1C1917',
+    /** Secondary text that is still meant to be read. */
+    body: '#57534E',
+    /** Tertiary text: hints, placeholders, metadata. */
+    muted: '#78716C',
+    /** Dividers between rows. Decorative only — never a control's only edge. */
+    hairline: '#E7E5E4',
+    /** The edge of a text field or outlined control (≥3:1, a real boundary). */
+    inputBorder: '#8F8984',
+    /** Orange as a fill or indicator: progress, badge outlines. */
+    accent: '#EA580C',
+    /** Orange when it has to be text (badge legends). */
+    accentText: '#C2410C',
+    /** Errors and destructive actions. */
+    danger: '#B91C1C',
+    /** Dimmed backdrop behind a sheet. */
+    scrim: 'rgba(28,25,23,0.4)',
+    /** @deprecated Skeuomorphic well colour; resolves to `surface`. Removed in Phase 4. */
+    recessed: '#FFFFFF',
+    /** @deprecated Skeuomorphic groove colour; resolves to `hairline`. Removed in Phase 4. */
+    groove: '#E7E5E4',
   },
   dark: {
-    // Charcoal chassis. Neumorphism needs a mid-tone to have room for both a
-    // highlight and a shadow, so this is slate, not black.
-    background: '#2B3036',
-    recessed: '#23272C',
-    ink: '#E0E5EC',
-    body: '#A8B2D1',
-    muted: '#939DB0',
-    hairline: '#3D444D',
-    groove: '#1D2125',
-    highlight: '#3A4048',
-    // Same accent in both modes — it's the brand, and it holds on charcoal.
-    accent: '#FF4757',
-    onAccent: '#FFFFFF',
-    danger: '#FF7A70',
-    success: '#22C55E',
-    warning: '#F59E0B',
+    background: '#18181B',
+    surface: '#1F1F23',
+    ink: '#FAFAF9',
+    body: '#D4D4D8',
+    muted: '#A1A1AA',
+    hairline: '#3F3F46',
+    inputBorder: '#71717A',
+    accent: '#FB923C',
+    accentText: '#FB923C',
+    danger: '#F87171',
+    scrim: 'rgba(0,0,0,0.6)',
+    /** @deprecated See light. */
+    recessed: '#1F1F23',
+    /** @deprecated See light. */
+    groove: '#3F3F46',
   },
-} as const;
-
-/**
- * The built-in "screen" (see `Readout`). A backlit display looks the same in
- * both modes — it emits light rather than reflecting the room — so it has one
- * set of colours, not a light/dark pair.
- */
-export const ScreenColors = {
-  glass: '#1C2024',
-  text: '#E8ECF1',
-  /** Secondary readout text. ≈6:1 on the glass. */
-  dim: '#8A94A6',
-  scanline: 'rgba(0,0,0,0.22)',
-  /** Soft phosphor bloom behind lit figures. */
-  bloom: 'rgba(232,236,241,0.35)',
 } as const;
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 export type Scheme = keyof typeof Colors;
 
 /**
- * The neumorphic shadow system — the core visual signature. Each value is a
- * CSS-style `boxShadow` string (supported natively by React Native's New
- * Architecture), so they layer and can be inset.
- *
- * Elevation hierarchy:
- *   recessed  (-1)  inputs, screens, grooves        — inset pair
- *   pressed   (-1)  a key while held down           — deeper inset pair
- *   card      (+1)  panels bolted to the chassis    — outer pair
- *   floating  (+2)  keys, icon housings, the dialog — bigger pair + rim light
- *
- * An element with an outer shadow must have an opaque background (normally the
- * chassis colour), or the shadow shows through it.
+ * Every foreground/background combination the UI uses, with its WCAG minimum:
+ * 4.5 for text, 3 for large text (≥24pt, or ≥19pt bold) and for non-text
+ * indicators (control edges, progress, focus). Checked in both schemes by
+ * `scripts/check-contrast.mjs`.
+ */
+export const ContrastPairs = [
+  // Text on the page and on grouped surfaces.
+  { fg: 'ink', bg: 'background', min: 4.5, use: 'primary text' },
+  { fg: 'ink', bg: 'surface', min: 4.5, use: 'primary text in sections, fields' },
+  { fg: 'body', bg: 'background', min: 4.5, use: 'secondary text' },
+  { fg: 'body', bg: 'surface', min: 4.5, use: 'secondary text in sections' },
+  { fg: 'muted', bg: 'background', min: 4.5, use: 'hints, metadata' },
+  { fg: 'muted', bg: 'surface', min: 4.5, use: 'placeholders, metadata in sections' },
+  { fg: 'accentText', bg: 'background', min: 4.5, use: 'Draft badge legend' },
+  { fg: 'accentText', bg: 'surface', min: 4.5, use: 'Draft badge legend in sections' },
+  { fg: 'danger', bg: 'background', min: 4.5, use: 'errors, destructive buttons' },
+  { fg: 'danger', bg: 'surface', min: 4.5, use: 'field errors in sections' },
+  // Primary button: background-coloured label on an ink fill.
+  { fg: 'background', bg: 'ink', min: 4.5, use: 'primary button label' },
+  // Non-text indicators.
+  { fg: 'accent', bg: 'background', min: 3, use: 'progress bar, badge outline' },
+  { fg: 'accent', bg: 'surface', min: 3, use: 'badge outline in sections' },
+  { fg: 'inputBorder', bg: 'background', min: 3, use: 'text field / control edge' },
+  { fg: 'inputBorder', bg: 'surface', min: 3, use: 'control edge in sections' },
+  { fg: 'danger', bg: 'surface', min: 3, use: 'text field error border' },
+  { fg: 'ink', bg: 'surface', min: 3, use: 'focused text field border, selected pill' },
+] as const;
+
+/**
+ * Tokens deliberately exempt from contrast checks: decoration that never
+ * carries meaning on its own (dividers, the sheet backdrop) and deprecated
+ * aliases on their way out. Any other token must appear in a pair above, or
+ * the contrast script fails.
+ */
+export const DecorativeTokens = ['hairline', 'scrim', 'recessed', 'groove'] as const;
+
+/**
+ * Elevation. The only shadow in the system is the sheet — a dialog lifted over
+ * the page. Everything else groups with spacing and hairlines.
  */
 export const Shadows = {
   light: {
-    card: '8px 8px 16px #BABECC, -8px -8px 16px #FFFFFF',
-    floating:
-      '12px 12px 24px #BABECC, -12px -12px 24px #FFFFFF, inset 1px 1px 0px rgba(255,255,255,0.5)',
-    pressed: 'inset 6px 6px 12px #BABECC, inset -6px -6px 12px #FFFFFF',
-    recessed: 'inset 4px 4px 8px #BABECC, inset -4px -4px 8px #FFFFFF',
-    // Small outer pair for compact controls (chips, stepper keys) where the
-    // card-sized blur would swamp the element.
-    key: '4px 4px 8px #BABECC, -4px -4px 8px #FFFFFF',
-    // Red-tinted pair for the accent key, so it glows rather than greys.
-    accentKey: '4px 4px 8px rgba(166,50,60,0.4), -4px -4px 8px rgba(255,100,110,0.4)',
-    accentPressed: 'inset 4px 4px 8px rgba(166,50,60,0.5), inset -4px -4px 8px rgba(255,120,130,0.4)',
-    /** Screw heads and vent slots — tiny inset dimples. */
-    dimple: 'inset 1px 1px 2px rgba(0,0,0,0.25), inset -1px -1px 1px rgba(255,255,255,0.8)',
+    sheet: '0px 8px 32px rgba(28,25,23,0.18)',
+    /** @deprecated Transparent stand-ins for the old neumorphic shadows. Removed in Phase 4. */
+    card: '0px 0px 0px 0px transparent',
+    /** @deprecated */
+    floating: '0px 0px 0px 0px transparent',
+    /** @deprecated */
+    recessed: '0px 0px 0px 0px transparent',
+    /** @deprecated */
+    dimple: '0px 0px 0px 0px transparent',
   },
   dark: {
-    card: '8px 8px 16px #1D2125, -8px -8px 16px #393F47',
-    floating:
-      '12px 12px 24px #1D2125, -12px -12px 24px #393F47, inset 1px 1px 0px rgba(255,255,255,0.06)',
-    pressed: 'inset 6px 6px 12px #1D2125, inset -6px -6px 12px #393F47',
-    recessed: 'inset 4px 4px 8px #1A1D21, inset -4px -4px 8px #363C44',
-    key: '4px 4px 8px #1D2125, -4px -4px 8px #393F47',
-    accentKey: '4px 4px 8px rgba(0,0,0,0.45), -3px -3px 6px rgba(255,100,110,0.18)',
-    accentPressed: 'inset 4px 4px 8px rgba(120,20,30,0.6), inset -4px -4px 8px rgba(255,120,130,0.3)',
-    dimple: 'inset 1px 1px 2px rgba(0,0,0,0.6), inset -1px -1px 1px rgba(255,255,255,0.08)',
+    sheet: '0px 8px 32px rgba(0,0,0,0.6)',
+    /** @deprecated */
+    card: '0px 0px 0px 0px transparent',
+    /** @deprecated */
+    floating: '0px 0px 0px 0px transparent',
+    /** @deprecated */
+    recessed: '0px 0px 0px 0px transparent',
+    /** @deprecated */
+    dimple: '0px 0px 0px 0px transparent',
   },
 } as const;
 
 /**
- * Font family names as registered by `useFonts` in the root layout. With custom
- * fonts every weight is its own family, so `fontWeight` must never be set
- * alongside these — ThemedText maps weight → family instead (see `fontFor`).
+ * @deprecated The backlit-screen palette. Only the Photo step's camera icon
+ * still reads it; the Phase 3 wizard pass removes that. A mid grey that holds
+ * ≥3:1 as an icon on both page backgrounds.
  */
-export const FontFamilies = {
-  sans: {
-    '400': 'Inter_400Regular',
-    '600': 'Inter_600SemiBold',
-    '700': 'Inter_700Bold',
-    '800': 'Inter_800ExtraBold',
-  },
-  mono: {
-    '500': 'JetBrainsMono_500Medium',
-    '700': 'JetBrainsMono_700Bold',
-  },
+export const ScreenColors = {
+  text: '#78716C',
 } as const;
 
-export type FontKind = keyof typeof FontFamilies;
-
 /**
- * Resolve a family + weight to the loaded font file, snapping to the nearest
- * weight we ship. Keeps call sites thinking in weights, like normal CSS.
+ * @deprecated Custom fonts are gone; the app uses the system font (SF). Kept so
+ * the native tab bar still compiles until the Phase 2 pass; returning
+ * `undefined` means "system font".
  */
-export function fontFor(kind: FontKind, weight: string | number = 400): string {
-  const w = Number(weight === 'bold' ? 700 : weight === 'normal' ? 400 : weight) || 400;
-  if (kind === 'mono') return w >= 600 ? FontFamilies.mono['700'] : FontFamilies.mono['500'];
-  if (w >= 800) return FontFamilies.sans['800'];
-  if (w >= 700) return FontFamilies.sans['700'];
-  if (w >= 500) return FontFamilies.sans['600'];
-  return FontFamilies.sans['400'];
+export function fontFor(..._args: unknown[]): string | undefined {
+  return undefined;
 }
 
 export const Spacing = {
@@ -174,27 +165,24 @@ export const Spacing = {
   six: 64,
 } as const;
 
-/** Corner radius — soft, injection-moulded curves rather than machined edges. */
+/** Corner radius. Controls use `md` or `lg` (10–12) everywhere. */
 export const Radius = {
   sm: 4,
-  md: 8,
-  lg: 16,
+  md: 10,
+  lg: 12,
   xl: 24,
   full: 9999,
 } as const;
 
+/** Minimum touch target, per the HIG. */
+export const MinTouchTarget = 44;
+
 /**
- * Motion. Mechanical spring physics: a slight overshoot, like a sprung switch.
- * `press` is deliberately fast so a key feels like it clicks, not slides.
+ * `fontScale` at or above which side-by-side rows stack vertically. iOS
+ * reports ~1.35 at the largest standard size (xxxLarge) and ≥1.79 for the
+ * accessibility sizes.
  */
-export const Motion = {
-  /** cubic-bezier control points for the mechanical ease. */
-  springCurve: [0.175, 0.885, 0.32, 1.275] as const,
-  press: 150,
-  smooth: 300,
-  /** How far a key travels when pressed. */
-  keyTravel: 2,
-} as const;
+export const LargeTextScale = 1.3;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;

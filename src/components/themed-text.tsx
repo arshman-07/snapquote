@@ -1,20 +1,24 @@
-import { StyleSheet, Text, type TextProps, type TextStyle } from 'react-native';
+import { StyleSheet, Text, type TextProps } from 'react-native';
 
-import { fontFor, type FontKind, ThemeColor } from '@/constants/theme';
-import { useScheme, useTheme } from '@/hooks/use-theme';
+import { type ThemeColor } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 /**
- * The type scale. Inter carries reading text; JetBrains Mono carries anything
- * that is data or a stamped label. Hierarchy comes from big jumps in size and
- * weight, not from nudging a few points.
+ * The type scale, mapped onto the iOS text styles (system font, SF). Sizes are
+ * the HIG defaults at the standard text size; React Native scales them with
+ * the user's Larger Text setting. No fixed `lineHeight`, so lines grow with
+ * the text instead of clipping it.
  *
- * display  34  hero numbers only (a grand total, a headline figure)
- * title    28  screen titles — heavy, tight, embossed
- * heading  20  section headings that need real presence
- * body     17  reading copy
- * caption  13  hints, inline errors, secondary detail
- * label    11  mono, uppercase, wide-tracked — the "printed label" stamp
- * button   15  uppercase key legends
+ * display   34 bold      Large Title — hero numbers on a step
+ * title     28 bold      Title 1 — screen titles
+ * heading   20 semibold  Title 3 — section headings
+ * body      17 regular   Body
+ * bodyBold  17 semibold  Headline
+ * button    17 semibold  button labels
+ * link      17 semibold  inline links
+ * label     15 semibold  Subheadline — field and section labels
+ * caption   13 regular   Footnote — hints, metadata, inline errors
+ * code      13 regular   Footnote with tabular figures
  */
 export type TextType =
   | 'display'
@@ -32,14 +36,13 @@ export type ThemedTextProps = TextProps & {
   type?: TextType;
   themeColor?: ThemeColor;
   /**
-   * Numeric data. Switches the text to JetBrains Mono, so digits are equal
-   * width and totals line up in a column. Required on every monetary value.
+   * Numeric data. Equal-width digits (`tabular-nums`) so totals line up in a
+   * column. Use on every monetary value and measurement.
    */
   tabular?: boolean;
 };
 
-// Each stop carries a sensible default colour so the palette is applied
-// consistently without every call site restating it. `themeColor` overrides.
+// Each style carries a sensible default colour; `themeColor` overrides it.
 const defaultColor: Record<TextType, ThemeColor> = {
   display: 'ink',
   title: 'ink',
@@ -47,29 +50,11 @@ const defaultColor: Record<TextType, ThemeColor> = {
   body: 'ink',
   bodyBold: 'ink',
   caption: 'body',
-  label: 'muted',
+  label: 'body',
   button: 'ink',
   link: 'ink',
   code: 'body',
 };
-
-// Which face and weight each stop is set in. `tabular` overrides the face.
-const face: Record<TextType, { kind: FontKind; weight: number }> = {
-  display: { kind: 'sans', weight: 800 },
-  title: { kind: 'sans', weight: 800 },
-  heading: { kind: 'sans', weight: 700 },
-  body: { kind: 'sans', weight: 400 },
-  bodyBold: { kind: 'sans', weight: 600 },
-  caption: { kind: 'sans', weight: 400 },
-  label: { kind: 'mono', weight: 700 },
-  button: { kind: 'sans', weight: 700 },
-  link: { kind: 'sans', weight: 600 },
-  code: { kind: 'mono', weight: 500 },
-};
-
-// Big headings are embossed: a 1px highlight below the glyphs on the light
-// chassis (as if pressed into the plastic), a dark drop on the charcoal one.
-const embossed = new Set<TextType>(['display', 'title', 'heading']);
 
 export function ThemedText({
   style,
@@ -79,24 +64,14 @@ export function ThemedText({
   ...rest
 }: ThemedTextProps) {
   const theme = useTheme();
-  const scheme = useScheme();
-
-  // Custom fonts register one family per weight, so a `fontWeight` passed in by
-  // a caller (e.g. a bolded link) is translated into the matching family rather
-  // than applied — setting both makes Android synthesise a faux bold.
-  const flat: TextStyle = StyleSheet.flatten(style) ?? {};
-  const { kind, weight } = face[type];
-  const fontFamily =
-    flat.fontFamily ?? fontFor(tabular ? 'mono' : kind, flat.fontWeight ?? weight);
 
   return (
     <Text
       style={[
         { color: theme[themeColor ?? defaultColor[type]] },
         styles[type],
-        embossed.has(type) && (scheme === 'dark' ? styles.embossDark : styles.embossLight),
+        tabular && styles.tabular,
         style,
-        { fontFamily, fontWeight: undefined },
       ]}
       {...rest}
     />
@@ -104,63 +79,15 @@ export function ThemedText({
 }
 
 const styles = StyleSheet.create({
-  display: {
-    fontSize: 34,
-    lineHeight: 42,
-    letterSpacing: -0.8,
-  },
-  title: {
-    fontSize: 28,
-    lineHeight: 34,
-    // ≈ -0.03em — tight, like a moulded nameplate.
-    letterSpacing: -0.8,
-  },
-  heading: {
-    fontSize: 20,
-    lineHeight: 26,
-    letterSpacing: -0.3,
-  },
-  body: {
-    fontSize: 17,
-    lineHeight: 26,
-  },
-  bodyBold: {
-    fontSize: 17,
-    lineHeight: 26,
-  },
-  caption: {
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  label: {
-    fontSize: 11,
-    lineHeight: 15,
-    // ≈ 0.08em at 11px.
-    letterSpacing: 0.9,
-    textTransform: 'uppercase',
-  },
-  button: {
-    fontSize: 15,
-    lineHeight: 20,
-    letterSpacing: 0.9,
-    textTransform: 'uppercase',
-  },
-  link: {
-    fontSize: 17,
-    lineHeight: 26,
-  },
-  code: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  embossLight: {
-    textShadowColor: '#FFFFFF',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 0,
-  },
-  embossDark: {
-    textShadowColor: 'rgba(0,0,0,0.45)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 1,
-  },
+  display: { fontSize: 34, fontWeight: '700' },
+  title: { fontSize: 28, fontWeight: '700' },
+  heading: { fontSize: 20, fontWeight: '600' },
+  body: { fontSize: 17 },
+  bodyBold: { fontSize: 17, fontWeight: '600' },
+  caption: { fontSize: 13 },
+  label: { fontSize: 15, fontWeight: '600' },
+  button: { fontSize: 17, fontWeight: '600' },
+  link: { fontSize: 17, fontWeight: '600', textDecorationLine: 'underline' },
+  code: { fontSize: 13, fontVariant: ['tabular-nums'] },
+  tabular: { fontVariant: ['tabular-nums'] },
 });

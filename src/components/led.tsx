@@ -1,79 +1,67 @@
 import { StyleSheet, View } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
-import { Radius, Spacing } from '@/constants/theme';
-import { useShadows, useTheme } from '@/hooks/use-theme';
+import { Radius, Spacing, type ThemeColor } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
-type LedTone = 'accent' | 'success' | 'warning' | 'off';
+export type BadgeTone = 'accent' | 'neutral' | 'danger';
 
-// A slow breathe for lit LEDs — the Reanimated CSS keyframes equivalent of
-// Tailwind's `animate-pulse`.
-const breathe = {
-  '0%': { opacity: 1 },
-  '50%': { opacity: 0.45 },
-  '100%': { opacity: 1 },
+// Legend colour and outline per tone. The legend always carries the meaning;
+// the colour only reinforces it, so status is never conveyed by colour alone.
+const toneColors: Record<BadgeTone, { text: ThemeColor; border: ThemeColor }> = {
+  accent: { text: 'accentText', border: 'accent' },
+  neutral: { text: 'body', border: 'inputBorder' },
+  danger: { text: 'danger', border: 'danger' },
 };
 
 /**
- * A status LED with its stamped mono legend ("ONLINE", "DRAFT"). Lit LEDs bloom
- * in their own colour; `off` is a dark, dimpled lens set into the panel.
+ * A small status label: "Draft", "Offline", "Photo added". An outlined pill
+ * with text in the tone colour — no fill, no glow, no animation.
  *
- * The label carries the meaning — the colour only reinforces it — so status is
- * never conveyed by colour alone.
+ * `accent` is for the one status worth drawing the eye to (Draft); everything
+ * else is `neutral`.
  */
-export function Led({
-  tone = 'accent',
-  label,
-  pulse,
-  size = 8,
-}: {
-  tone?: LedTone;
-  label?: string;
-  /** Breathe continuously. Reserve for live states ("working", "online"). */
-  pulse?: boolean;
-  size?: number;
-}) {
+export function Badge({ label, tone = 'neutral' }: { label: string; tone?: BadgeTone }) {
   const theme = useTheme();
-  const shadows = useShadows();
-  const lit = tone !== 'off';
-  const color = lit ? theme[tone] : theme.recessed;
-
-  const lens = (
-    <Animated.View
-      style={[
-        {
-          width: size,
-          height: size,
-          borderRadius: Radius.full,
-          backgroundColor: color,
-          // Bloom in the LED's own colour (8-digit hex = ~60% alpha).
-          boxShadow: lit ? `0px 0px ${size + 2}px 1px ${color}99` : shadows.dimple,
-        },
-        pulse &&
-          lit && {
-            animationName: breathe,
-            animationDuration: 2000,
-            animationIterationCount: 'infinite',
-          },
-      ]}
-    />
-  );
-
-  if (!label) return lens;
+  const colors = toneColors[tone];
 
   return (
-    <View style={styles.row}>
-      {lens}
-      <ThemedText type="label">{label}</ThemedText>
+    <View style={[styles.badge, { borderColor: theme[colors.border] }]}>
+      <ThemedText type="caption" themeColor={colors.text} style={styles.text}>
+        {label}
+      </ThemedText>
     </View>
   );
 }
 
+/**
+ * @deprecated Use `Badge`. Maps the old LED tones onto badges so existing
+ * screens compile while they are rebuilt: `warning` (Draft, Offline) → accent,
+ * everything else → neutral. An LED without a label rendered status by colour
+ * alone, so it now renders nothing.
+ */
+export function Led({
+  tone = 'accent',
+  label,
+}: {
+  tone?: 'accent' | 'success' | 'warning' | 'off';
+  label?: string;
+  pulse?: boolean;
+  size?: number;
+}) {
+  if (!label) return null;
+  return <Badge label={label} tone={tone === 'warning' ? 'accent' : 'neutral'} />;
+}
+
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
+  badge: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.half,
+  },
+  text: {
+    fontWeight: '600',
   },
 });
