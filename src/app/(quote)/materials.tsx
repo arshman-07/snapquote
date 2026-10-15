@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Circle, CircleCheck, ExternalLink } from 'lucide-react-native';
-import { Fragment, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Fragment, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Key, SecondaryButton } from '@/components/button';
 import { Divider } from '@/components/divider';
@@ -40,9 +40,6 @@ export default function MaterialsScreen() {
   const router = useRouter();
   const { draft, updateDraft } = useQuoteDraft();
   const area = getArea(draft);
-
-  // Return on the brief hops to the ZIP field.
-  const zipRef = useRef<TextInput>(null);
 
   // If a tier is already chosen (e.g. returning from a later step), rebuild the
   // packages immediately so the selection is visible without re-fetching.
@@ -96,13 +93,12 @@ export default function MaterialsScreen() {
         </View>
       }>
       <Section title="About the job">
-        {/* Free-text brief — feeds the AI lookup in Phase 3. Return moves on
-            to the ZIP rather than adding a new line. */}
+        {/* Free-text brief — feeds the AI lookup in Phase 3. Return inserts a
+            line break, so it isn't chained to the ZIP field. */}
         <Field
           label="Describe the work"
           value={draft.materialBrief}
           onChangeText={(materialBrief) => updateDraft({ materialBrief })}
-          onNext={() => zipRef.current?.focus()}
           placeholder={briefPlaceholder(draft.jobType)}
           multiline
           maxLength={MAX_BRIEF_LENGTH}
@@ -110,7 +106,6 @@ export default function MaterialsScreen() {
 
         {/* Optional ZIP — regional pricing once the lookup is real. */}
         <Field
-          ref={zipRef}
           label="ZIP code (optional)"
           accessibilityHint="Used for local pricing"
           value={draft.materialZip}
