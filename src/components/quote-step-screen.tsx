@@ -20,7 +20,8 @@ type QuoteStepScreenProps = {
   title: string;
   description: string;
   children: ReactNode;
-  // The action row (usually a <StepFooter />), below the content.
+  // The action row (usually a <StepFooter />), pinned below the scrolling
+  // content, above the home indicator.
   footer: ReactNode;
 };
 
@@ -29,11 +30,18 @@ type QuoteStepScreenProps = {
 // The navigation bar (title, Back, Cancel) is the native stack header, set up
 // in `app/(quote)/_layout.tsx`.
 //
+// The footer sits outside the ScrollView, so Continue / Done is always on
+// screen however long the step is. When the keyboard opens it simply covers
+// the footer (no keyboard-avoiding view): typing has the screen to itself, and
+// the footer is back as soon as the keyboard closes (Done on the number-pad
+// bar, return on the last field, or dragging the page down).
+//
 // Keyboard handling: when any field inside gains focus it asks (through
 // `KeyboardRevealContext`) to be scrolled up to just below the top of the
 // screen, well clear of the keyboard. While the keyboard is open the content
 // gets that much extra bottom padding, so even the last fields have room to
-// scroll that far.
+// scroll that far. (The keyboard also hides the footer, so this overshoots by
+// the footer's height — harmless extra scroll room.)
 
 // How far below the top of the scroll view a revealed field's input lands —
 // enough to keep its label (above the input) and a little context visible.
@@ -100,41 +108,55 @@ export function QuoteStepScreen({
 
   return (
     <KeyboardRevealContext value={reveal}>
-      <ScrollView
-        ref={scrollRef}
-        style={[styles.scroll, { backgroundColor: theme.background }]}
-        contentContainerStyle={[
-          styles.content,
-          {
-            // The nav bar already clears the status bar, so only breathing room
-            // on top; the bottom clears the home indicator (and the keyboard).
-            paddingTop: Spacing.three,
-            paddingBottom: insets.bottom + Spacing.five + keyboardHeight,
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        // Dragging the page down pulls the keyboard away with it.
-        keyboardDismissMode="interactive">
-        <View ref={contentRef} style={styles.container}>
-          <StepProgress current={step} />
+      <View style={[styles.screen, { backgroundColor: theme.background }]}>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.content,
+            {
+              // The nav bar already clears the status bar and the pinned footer
+              // clears the home indicator, so only breathing room here — plus
+              // the keyboard's height while it's open.
+              paddingTop: Spacing.three,
+              paddingBottom: Spacing.four + keyboardHeight,
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          // Dragging the page down pulls the keyboard away with it.
+          keyboardDismissMode="interactive">
+          <View ref={contentRef} style={styles.container}>
+            <StepProgress current={step} />
 
-          <View style={styles.header}>
-            {overline ? (
-              <ThemedText type="label" themeColor="body">
-                {overline}
+            <View style={styles.header}>
+              {overline ? (
+                <ThemedText type="label" themeColor="body">
+                  {overline}
+                </ThemedText>
+              ) : null}
+              <ThemedText type="title" accessibilityRole="header">
+                {title}
               </ThemedText>
-            ) : null}
-            <ThemedText type="title" accessibilityRole="header">
-              {title}
-            </ThemedText>
-            <ThemedText themeColor="body">{description}</ThemedText>
+              <ThemedText themeColor="body">{description}</ThemedText>
+            </View>
+
+            {children}
           </View>
+        </ScrollView>
 
-          {children}
-
-          {footer}
+        {/* Pinned footer: a hairline over the page colour, padded clear of the
+            home indicator. */}
+        <View
+          style={[
+            styles.footer,
+            {
+              borderTopColor: theme.hairline,
+              paddingBottom: Math.max(insets.bottom, Spacing.three),
+            },
+          ]}>
+          <View style={styles.footerInner}>{footer}</View>
         </View>
-      </ScrollView>
+      </View>
     </KeyboardRevealContext>
   );
 }
@@ -210,8 +232,21 @@ export function FallbackNote({
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
   scroll: {
     flex: 1,
+  },
+  footer: {
+    alignItems: 'center',
+    paddingTop: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  footerInner: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
   },
   content: {
     flexDirection: 'row',
