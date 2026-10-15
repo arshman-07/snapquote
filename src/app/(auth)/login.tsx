@@ -1,18 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useRef, useState } from 'react';
+import { Controller, useForm, type FieldErrors } from 'react-hook-form';
+import { StyleSheet, View, type TextInput } from 'react-native';
 
-import { AuthSwitchLink, Nameplate } from '@/components/auth-chrome';
-import { Field } from '@/components/field';
+import { AppName, AuthHeader, AuthScaffold, AuthSwitchLink } from '@/components/auth-chrome';
 import { PrimaryButton, SecondaryButton } from '@/components/button';
-import { Led } from '@/components/led';
-import { Panel } from '@/components/panel';
+import { Field } from '@/components/field';
+import { Badge } from '@/components/led';
+import { Section } from '@/components/panel';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/auth';
+import { announce } from '@/lib/a11y';
 import { loginSchema, type LoginForm } from '@/lib/auth-schema';
 
 // Turn a failed login into something the user can act on. Directus rejections
@@ -31,8 +30,9 @@ function loginErrorMessage(error: unknown): string {
 // Email/password sign-in against Directus. On success the auth context flips
 // to signedIn and the root layout's gate swaps this group out for the app.
 //
-// Layout: nameplate, then the headline stamped straight onto the chassis, then
-// the form as one bolted-on panel ending in the red primary key.
+// Layout (plain iOS form): app name, large title + subtitle, the two fields as
+// one group, any server error, the primary Sign in button, then the link to
+// sign-up.
 export default function LoginScreen() {
   const { signIn, offlineSession, retryRestore } = useAuth();
   const [submitting, setSubmitting] = useState(false);
@@ -41,6 +41,11 @@ export default function LoginScreen() {
   // new attempt so the message always reflects the latest one.
   const [retrying, setRetrying] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
+
+  // The text inputs, so the email field's Next key can move focus to the
+  // password and an invalid submit can focus the first field with an error.
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
 
   // Reconnected? Trade the stored refresh token for a session instead of making
   // the user type a password we already have a token for. On success the gate
@@ -61,153 +66,153 @@ export default function LoginScreen() {
     }
   }
 
-  const { control, handleSubmit, formState } = useForm<LoginForm>({
+  const { control, handleSubmit } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
     mode: 'onChange',
     defaultValues: { email: '', password: '' },
   });
 
-  const onSubmit = handleSubmit(async (values) => {
-    setSubmitting(true);
-    setServerError(null);
-    try {
-      await signIn(values.email.trim(), values.password);
-      // No navigation here — the gate unmounts this screen on success.
-    } catch (error) {
-      setServerError(loginErrorMessage(error));
-      setSubmitting(false);
-    }
-  });
+  // Invalid submit: the errors are now showing under their fields. Move focus
+  // to the first one (in screen order) and speak its message to VoiceOver, so
+  // the tap explains itself instead of doing nothing.
+  function onInvalid(errors: FieldErrors<LoginForm>) {
+    const fields = [
+      { name: 'email', ref: emailRef },
+      { name: 'password', ref: passwordRef },
+    ] as const;
+    const first = fields.find((f) => errors[f.name]);
+    if (!first) return;
+    first.ref.current?.focus();
+    const message = errors[first.name]?.message;
+    if (message) announce(message);
+  }
 
-  const canSubmit = formState.isValid && !submitting;
+  // Built inside the handler (not once during render) because `onInvalid`
+  // touches refs, which the React Compiler only allows outside render.
+  function onSubmit() {
+    void handleSubmit(async (values) => {
+      setSubmitting(true);
+      setServerError(null);
+      try {
+        await signIn(values.email.trim(), values.password);
+        // No navigation here — the gate unmounts this screen on success.
+      } catch (error) {
+        setServerError(loginErrorMessage(error));
+        setSubmitting(false);
+      }
+    }, onInvalid)();
+  }
+
+  // The one guard on submitting, for both the button and the keyboard's "go"
+  // key: only blocked while a request is in flight. Validation no longer
+  // disables the button — tapping with bad input runs `onInvalid` above.
+  const canSubmit = !submitting;
+
+  // Speak a server error to VoiceOver as soon as it appears. It's cleared at
+  // the start of each attempt, so a repeat of the same message is announced
+  // again.
+  useEffect(() => {
+    if (serverError) announce(serverError);
+  }, [serverError]);
 
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.container}>
-        <KeyboardAvoidingView
-          style={styles.container}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          {/* Scrolls so the panel's shadow and the keyboard never clip the
-              form on a short phone; centred when there's room to spare. */}
-          <ScrollView
-            contentContainerStyle={styles.content}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled">
-            <Nameplate />
+    <AuthScaffold>
+      <AppName />
 
-            {/* Launch couldn't reach the server but the refresh token is still
-                on the device. Explain that rather than silently presenting a
-                form that can't succeed offline — and offer the one-tap way back
-                in. An amber status light, not an error: nothing has gone wrong. */}
-            {offlineSession && (
-              <Panel screws={false} style={styles.offlinePanel}>
-                <Led tone="warning" label="Offline" pulse />
-                <ThemedText type="caption">
-                  Your account is still on this device. Reconnect, then tap Try again — no need
-                  to sign in.
-                </ThemedText>
-                {retryFailed && (
-                  <ThemedText type="caption" themeColor="muted">
-                    Still can&apos;t reach the server.
-                  </ThemedText>
-                )}
-                <SecondaryButton
-                  label={retrying ? 'Trying…' : 'Try again'}
-                  onPress={retry}
-                  disabled={retrying}
-                />
-              </Panel>
-            )}
+      {/* Launch couldn't reach the server but the refresh token is still on
+          the device. Explain that rather than silently presenting a form that
+          can't succeed offline — and offer the one-tap way back in. A neutral
+          status, not an error: nothing has gone wrong. */}
+      {offlineSession && (
+        <View style={styles.offline}>
+          <Badge label="Offline" tone="neutral" />
+          <ThemedText themeColor="body">
+            Your account is still on this device. Reconnect, then tap Try again — no need to
+            sign in.
+          </ThemedText>
+          {retryFailed && (
+            <ThemedText themeColor="muted">Still can&apos;t reach the server.</ThemedText>
+          )}
+          <SecondaryButton
+            label={retrying ? 'Trying…' : 'Try again'}
+            onPress={retry}
+            disabled={retrying}
+            loading={retrying}
+          />
+        </View>
+      )}
 
-            <View style={styles.header}>
-              <ThemedText type="title">Welcome back</ThemedText>
-              <ThemedText themeColor="body">Sign in to start quoting.</ThemedText>
-            </View>
+      <AuthHeader title="Welcome back" subtitle="Sign in to start quoting." />
 
-            <Panel vents style={styles.form}>
-              <Controller
-                control={control}
-                name="email"
-                render={({ field, fieldState }) => (
-                  <Field
-                    label="Email"
-                    value={field.value}
-                    onChangeText={field.onChange}
-                    error={fieldState.error?.message}
-                    autoCapitalize="none"
-                    autoComplete="email"
-                    keyboardType="email-address"
-                    textContentType="emailAddress"
-                    placeholder="you@example.com"
-                  />
-                )}
-              />
-              <Controller
-                control={control}
-                name="password"
-                render={({ field, fieldState }) => (
-                  <Field
-                    label="Password"
-                    value={field.value}
-                    onChangeText={field.onChange}
-                    error={fieldState.error?.message}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    autoComplete="current-password"
-                    textContentType="password"
-                    placeholder="••••••••"
-                    onSubmitEditing={canSubmit ? () => onSubmit() : undefined}
-                  />
-                )}
-              />
+      <Section>
+        <Controller
+          control={control}
+          name="email"
+          render={({ field, fieldState }) => (
+            <Field
+              ref={emailRef}
+              label="Email"
+              value={field.value}
+              onChangeText={field.onChange}
+              error={fieldState.error?.message}
+              autoCapitalize="none"
+              autoComplete="email"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              placeholder="you@example.com"
+              onNext={() => passwordRef.current?.focus()}
+            />
+          )}
+        />
+        <Controller
+          control={control}
+          name="password"
+          render={({ field, fieldState }) => (
+            <Field
+              ref={passwordRef}
+              label="Password"
+              value={field.value}
+              onChangeText={field.onChange}
+              error={fieldState.error?.message}
+              secureTextEntry
+              autoCapitalize="none"
+              autoComplete="current-password"
+              textContentType="password"
+              placeholder="Required"
+              returnKeyType="go"
+              onSubmitEditing={canSubmit ? () => onSubmit() : undefined}
+            />
+          )}
+        />
+      </Section>
 
-              {/* Server-side failure (bad credentials / offline) lives above
-                  the key so it survives field edits until the next attempt. */}
-              {serverError && (
-                <ThemedText type="caption" themeColor="danger">
-                  {serverError}
-                </ThemedText>
-              )}
+      {/* Server-side failure (bad credentials / offline) sits above the
+          button so it survives field edits until the next attempt. */}
+      <View style={styles.actions}>
+        {serverError && (
+          <ThemedText themeColor="danger" accessibilityLiveRegion="polite">
+            {serverError}
+          </ThemedText>
+        )}
+        <PrimaryButton
+          label="Sign in"
+          onPress={onSubmit}
+          disabled={!canSubmit}
+          loading={submitting}
+        />
+      </View>
 
-              <PrimaryButton
-                label="Sign in"
-                onPress={onSubmit}
-                disabled={!canSubmit}
-                loading={submitting}
-              />
-            </Panel>
-
-            <AuthSwitchLink prompt="Don't have an account yet?" action="Sign up" href="/sign-up" />
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </ThemedView>
+      <AuthSwitchLink prompt="Don't have an account yet?" action="Sign up" href="/sign-up" />
+    </AuthScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.five,
-    gap: Spacing.four,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-  },
-  header: {
+  offline: {
     gap: Spacing.two,
   },
-  offlinePanel: {
+  actions: {
     gap: Spacing.three,
-  },
-  form: {
-    gap: Spacing.four,
-    // Clear the vent slots in the top-right corner.
-    paddingTop: Spacing.five,
   },
 });

@@ -1,31 +1,69 @@
 import { Link, type Href } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { type ReactNode } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Led } from '@/components/led';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { ThemedView } from '@/components/themed-view';
+import { MinTouchTarget, Spacing } from '@/constants/theme';
 
-// Shared chrome for the login and sign-up screens, so the two stay identical.
+// Shared chrome for the login and sign-up screens, so the two stay identical:
+// the page scaffold, the app name, the large title block and the cross-link.
 
 /**
- * The product nameplate: a lit power LED next to the stamped brand, like the
- * badge on the front of a piece of equipment. The LED says "the app is on" —
- * deliberately not "online", which we can't know before a request succeeds.
+ * Page scaffold for an auth form. The ScrollView lets the form scroll at large
+ * text sizes and on short phones, and the KeyboardAvoidingView keeps the
+ * focused field above the keyboard on iOS. Content is centred vertically when
+ * there's room to spare, and capped in width on tablets / web.
  */
-export function Nameplate() {
+export function AuthScaffold({ children }: { children: ReactNode }) {
   return (
-    <View style={styles.plate}>
-      <Led tone="accent" label="SnapQuote" />
-      <ThemedText type="label">Construction quotes</ThemedText>
+    <ThemedView style={styles.container}>
+      <SafeAreaView style={styles.container}>
+        <KeyboardAvoidingView
+          style={styles.container}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled">
+            {children}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </ThemedView>
+  );
+}
+
+/** The app name as plain text — no badge, no LED. Wraps like any other text. */
+export function AppName() {
+  return (
+    <ThemedText type="bodyBold" themeColor="muted">
+      SnapQuote
+    </ThemedText>
+  );
+}
+
+/**
+ * The screen's large title and a one-line subtitle. The title is marked as a
+ * header so VoiceOver's rotor can jump to it.
+ */
+export function AuthHeader({ title, subtitle }: { title: string; subtitle: string }) {
+  return (
+    <View style={styles.header}>
+      <ThemedText type="display" accessibilityRole="header">
+        {title}
+      </ThemedText>
+      <ThemedText themeColor="body">{subtitle}</ThemedText>
     </View>
   );
 }
 
 /**
  * "Don't have an account yet? Sign up" — the cross-link between the two auth
- * screens. The action is ink, bold and underlined rather than accent: the red
- * fails contrast as small text on the chassis, and the accent belongs to the
- * primary key above it.
+ * screens. The whole line is one ≥44pt link, so VoiceOver reads the prompt
+ * together with the action instead of a bare "Sign up". Pressing dims it (an
+ * opacity change, never the accent colour).
  */
 export function AuthSwitchLink({
   prompt,
@@ -37,40 +75,48 @@ export function AuthSwitchLink({
   href: Href;
 }) {
   return (
-    <View style={styles.footRow}>
-      <ThemedText type="caption">{prompt} </ThemedText>
-      <Link href={href} asChild>
-        <Pressable hitSlop={Spacing.three} accessibilityRole="link">
-          {({ pressed }) => (
-            <ThemedText
-              type="caption"
-              themeColor={pressed ? 'accent' : 'ink'}
-              style={styles.footLink}>
-              {action}
-            </ThemedText>
-          )}
-        </Pressable>
-      </Link>
-    </View>
+    <Link href={href} asChild>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={`${prompt} ${action}`}
+        style={({ pressed }) => [styles.switchLink, pressed && styles.pressed]}>
+        {/* Nested text so the line wraps as one sentence at large sizes. */}
+        <ThemedText themeColor="body" style={styles.switchText}>
+          {prompt}{' '}
+          <ThemedText type="link">{action}</ThemedText>
+        </ThemedText>
+      </Pressable>
+    </Link>
   );
 }
 
 const styles = StyleSheet.create({
-  plate: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  container: {
+    flex: 1,
   },
-  footRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  content: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.five,
+    gap: Spacing.four,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+  },
+  header: {
+    gap: Spacing.one,
+  },
+  switchLink: {
+    minHeight: MinTouchTarget,
     justifyContent: 'center',
     alignItems: 'center',
-    // Keeps the ≥48pt touch target honest with the hitSlop above.
-    minHeight: 48,
+    paddingHorizontal: Spacing.two,
   },
-  footLink: {
-    fontWeight: '700',
-    textDecorationLine: 'underline',
+  switchText: {
+    textAlign: 'center',
+  },
+  pressed: {
+    opacity: 0.6,
   },
 });
