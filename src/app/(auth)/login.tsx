@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useRef, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, type FieldErrors } from 'react-hook-form';
 import { StyleSheet, View, type TextInput } from 'react-native';
 
 import { AppName, AuthHeader, AuthScaffold, AuthSwitchLink } from '@/components/auth-chrome';
@@ -42,7 +42,9 @@ export default function LoginScreen() {
   const [retrying, setRetrying] = useState(false);
   const [retryFailed, setRetryFailed] = useState(false);
 
-  // The password field, so the email field's Next key can move focus to it.
+  // The text inputs, so the email field's Next key can move focus to the
+  // password and an invalid submit can focus the first field with an error.
+  const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
 
   // Reconnected? Trade the stored refresh token for a session instead of making
@@ -64,25 +66,47 @@ export default function LoginScreen() {
     }
   }
 
-  const { control, handleSubmit, formState } = useForm<LoginForm>({
+  const { control, handleSubmit } = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
     mode: 'onChange',
     defaultValues: { email: '', password: '' },
   });
 
-  const onSubmit = handleSubmit(async (values) => {
-    setSubmitting(true);
-    setServerError(null);
-    try {
-      await signIn(values.email.trim(), values.password);
-      // No navigation here — the gate unmounts this screen on success.
-    } catch (error) {
-      setServerError(loginErrorMessage(error));
-      setSubmitting(false);
-    }
-  });
+  // Invalid submit: the errors are now showing under their fields. Move focus
+  // to the first one (in screen order) and speak its message to VoiceOver, so
+  // the tap explains itself instead of doing nothing.
+  function onInvalid(errors: FieldErrors<LoginForm>) {
+    const fields = [
+      { name: 'email', ref: emailRef },
+      { name: 'password', ref: passwordRef },
+    ] as const;
+    const first = fields.find((f) => errors[f.name]);
+    if (!first) return;
+    first.ref.current?.focus();
+    const message = errors[first.name]?.message;
+    if (message) announce(message);
+  }
 
-  const canSubmit = formState.isValid && !submitting;
+  // Built inside the handler (not once during render) because `onInvalid`
+  // touches refs, which the React Compiler only allows outside render.
+  function onSubmit() {
+    void handleSubmit(async (values) => {
+      setSubmitting(true);
+      setServerError(null);
+      try {
+        await signIn(values.email.trim(), values.password);
+        // No navigation here — the gate unmounts this screen on success.
+      } catch (error) {
+        setServerError(loginErrorMessage(error));
+        setSubmitting(false);
+      }
+    }, onInvalid)();
+  }
+
+  // The one guard on submitting, for both the button and the keyboard's "go"
+  // key: only blocked while a request is in flight. Validation no longer
+  // disables the button — tapping with bad input runs `onInvalid` above.
+  const canSubmit = !submitting;
 
   // Speak a server error to VoiceOver as soon as it appears. It's cleared at
   // the start of each attempt, so a repeat of the same message is announced
@@ -126,6 +150,7 @@ export default function LoginScreen() {
           name="email"
           render={({ field, fieldState }) => (
             <Field
+              ref={emailRef}
               label="Email"
               value={field.value}
               onChangeText={field.onChange}

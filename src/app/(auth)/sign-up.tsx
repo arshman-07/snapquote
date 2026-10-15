@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useRef, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch, type FieldErrors } from 'react-hook-form';
 import { StyleSheet, View, type TextInput } from 'react-native';
 
 import { AppName, AuthHeader, AuthScaffold, AuthSwitchLink } from '@/components/auth-chrome';
@@ -57,14 +57,15 @@ export default function SignUpScreen() {
   const [serverError, setServerError] = useState<string | null>(null);
 
   // Text inputs in visual order, for the keyboard's Next chain
-  // (company → name → email → password → confirm).
+  // (company → name → email → password → confirm) and for focusing the first
+  // invalid field on submit.
   const companyRef = useRef<TextInput>(null);
   const nameRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
   const confirmRef = useRef<TextInput>(null);
 
-  const { control, handleSubmit, formState } = useForm<RegisterForm>({
+  const { control, handleSubmit } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
     mode: 'onChange',
     defaultValues: {
@@ -80,26 +81,58 @@ export default function SignUpScreen() {
   // Drives which profile fields show and how the name field is labelled.
   const userType = useWatch({ control, name: 'userType' });
 
-  const onSubmit = handleSubmit(async (values) => {
-    setSubmitting(true);
-    setServerError(null);
-    try {
-      // Schema guarantees userType is set before submit is reachable.
-      await signUp({
-        email: values.email.trim(),
-        password: values.password,
-        userType: values.userType!,
-        fullName: values.fullName,
-        companyName: values.companyName,
-      });
-      // No navigation here — the gate unmounts this screen on success.
-    } catch (error) {
-      setServerError(registerErrorMessage(error));
-      setSubmitting(false);
-    }
-  });
+  // Invalid submit: the errors are now showing. Take the first one in screen
+  // order, move focus to its text field and speak its message to VoiceOver.
+  // The account type has no text field — its error shows under the segmented
+  // control and is only announced.
+  //
+  // We focus through our own refs rather than giving RHF the Controller
+  // `field.ref`: RHF focuses in field *registration* order, and the company /
+  // name fields register late (they only mount once a type is picked), so it
+  // would jump to Email ahead of an empty Company name.
+  function onInvalid(errors: FieldErrors<RegisterForm>) {
+    const fields = [
+      { name: 'userType', ref: null },
+      { name: 'companyName', ref: companyRef },
+      { name: 'fullName', ref: nameRef },
+      { name: 'email', ref: emailRef },
+      { name: 'password', ref: passwordRef },
+      { name: 'confirmPassword', ref: confirmRef },
+    ] as const;
+    const first = fields.find((f) => errors[f.name]);
+    if (!first) return;
+    first.ref?.current?.focus();
+    const message = errors[first.name]?.message;
+    if (message) announce(message);
+  }
 
-  const canSubmit = formState.isValid && !submitting;
+  // Built inside the handler (not once during render) because `onInvalid`
+  // touches refs, which the React Compiler only allows outside render.
+  function onSubmit() {
+    void handleSubmit(async (values) => {
+      setSubmitting(true);
+      setServerError(null);
+      try {
+        // Schema guarantees userType is set before submit is reachable.
+        await signUp({
+          email: values.email.trim(),
+          password: values.password,
+          userType: values.userType!,
+          fullName: values.fullName,
+          companyName: values.companyName,
+        });
+        // No navigation here — the gate unmounts this screen on success.
+      } catch (error) {
+        setServerError(registerErrorMessage(error));
+        setSubmitting(false);
+      }
+    }, onInvalid)();
+  }
+
+  // The one guard on submitting, for both the button and the keyboard's "go"
+  // key: only blocked while a request is in flight. Validation no longer
+  // disables the button — tapping with bad input runs `onInvalid` above.
+  const canSubmit = !submitting;
 
   // Speak a server error to VoiceOver as soon as it appears (it's cleared at
   // the start of each attempt, so a repeat is announced again).
