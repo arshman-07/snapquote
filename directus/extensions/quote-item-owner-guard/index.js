@@ -13,6 +13,13 @@
  * ownership. If the caller can't read the quote, ItemsService throws Directus's
  * own ForbiddenError and the write is rejected with a 403.
  *
+ * Phase 3 adds a second link of the same kind: `quotes.estimate_request`
+ * (M2O → estimate_requests), which records the AI estimate a quote was built
+ * from. Pointing it at someone else's estimate would let a user pull another
+ * user's estimate into their own quote, so it gets the same treatment: the
+ * estimate is loaded as the caller, and the read scoping on estimate_requests
+ * (`user_created = $CURRENT_USER`) decides.
+ *
  * Hand-written ESM — no build step. See ../README.md for deployment.
  */
 
@@ -27,6 +34,11 @@ export default ({ filter }, { services }) => {
   // Users have no quote_items Update permission today — this is here so the gap
   // doesn't quietly reopen the day that permission is granted.
   filter('quote_items.items.update', guard(ItemsService, { requireQuote: false }));
+
+  // The estimate link is optional on both create and update: a hand-priced
+  // quote has none, and today's app never sends the field at all.
+  filter('quotes.items.create', estimateLinkGuard(ItemsService));
+  filter('quotes.items.update', estimateLinkGuard(ItemsService));
 };
 
 function guard(ItemsService, { requireQuote }) {
@@ -56,9 +68,54 @@ function guard(ItemsService, { requireQuote }) {
         continue;
       }
 
+      // Plain ids only, for the nested-object reason given in
+      // estimateLinkGuard. Today readOne() happens to refuse an object too
+      // (Directus's key validation fails on Number({...})), but that is an
+      // accident of the key check, not a rule this guard should lean on.
+      if (!isPlainQuoteId(quoteId)) throw forbidden();
+
       // Throws ForbiddenError when the quote isn't the caller's (or doesn't
       // exist — Directus deliberately doesn't distinguish the two).
       await quotes.readOne(quoteId, { fields: ['id'] });
+    }
+
+    return payload;
+  };
+}
+
+// quotes has an integer primary key: accept an integer, or the digit-only
+// string form a query string or loosely typed client might send.
+function isPlainQuoteId(value) {
+  if (typeof value === 'number') return Number.isInteger(value);
+  return typeof value === 'string' && /^\d+$/.test(value);
+}
+
+function estimateLinkGuard(ItemsService) {
+  return async (payload, _meta, { schema, accountability, database }) => {
+    // Internal/system call — nothing to scope, as above.
+    if (!accountability) return payload;
+
+    const items = Array.isArray(payload) ? payload : [payload];
+    const links = items.map((item) => item?.estimate_request).filter((id) => id !== undefined && id !== null);
+
+    // No estimate linked (or the link being cleared): nothing to check, so
+    // quote writes that don't touch the field are never affected.
+    if (links.length === 0) return payload;
+
+    if (!accountability.user) throw forbidden();
+
+    const estimates = new ItemsService('estimate_requests', { schema, accountability, knex: database });
+
+    for (const estimateId of links) {
+      // Only a plain id is accepted. Directus also takes a nested object for
+      // an M2O, and `{ "id": "<someone else's uuid>" }` would be linked by
+      // processM2O after a raw existence check, with no permission check at
+      // all — so anything but a string is refused outright.
+      if (typeof estimateId !== 'string') throw forbidden();
+
+      // Throws ForbiddenError when the estimate isn't the caller's, doesn't
+      // exist, or isn't a valid uuid (Directus validates the key first).
+      await estimates.readOne(estimateId, { fields: ['id'] });
     }
 
     return payload;

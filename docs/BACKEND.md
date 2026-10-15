@@ -47,7 +47,23 @@ The one piece Directus does not do natively. Hosting options:
 ### Estimation architecture (decided 2026-10-08)
 
 Async **job row** inside Directus, built as an extension and deployed like
-`quote-payload-validator`. Not yet built.
+`quote-payload-validator`. **Code written and unit-tested 2026-10-14**
+(`directus/extensions/estimate-requests`, see `directus/README.md`). It isn't deployed yet;
+deploy steps are in [`tasks/phase3-section2-deploy.md`](tasks/phase3-section2-deploy.md).
+Build details beyond the outline below:
+
+- **Claim and fence.** Each run claims the row with one conditional UPDATE … RETURNING
+  `attempts`. Every later write requires `attempts` to still match, so a superseded run's
+  late writes change nothing.
+- **Heartbeat.** The worker refreshes `last_attempt_at` every 30 s, so a slow but healthy run
+  isn't swept.
+- **Labour** comes from the standard tier's call only.
+- **Search budget:** at most `ESTIMATE_MAX_SEARCHES_PER_TIER` (default 5) searches per tier,
+  spent on the costliest lines. The rest are labelled `ai_estimate`.
+- **Pricing:** a found price counts only if its URL is one of that item's search results.
+- **Probe accounts** (`ESTIMATE_FAKE_USERS`) use a canned `fake` provider. `ESTIMATE_PROVIDER=fake`
+  is refused, so real users can't get canned numbers.
+- **Postgres-only:** the claim relies on RETURNING.
 
 1. **App creates a request:** `POST /items/estimate_requests` with job type,
    dimensions, unit, ZIP and brief. It returns at once with `status: pending`. Users can

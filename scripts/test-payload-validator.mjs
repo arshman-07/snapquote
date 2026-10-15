@@ -167,6 +167,43 @@ expect('one bad row in a batch rejects the batch', 'quote_items.items.create',
   [{ kind: 'material', label: 'A', amount: 10, quote: 7 },
    { kind: 'material', label: 'B', amount: -1, quote: 7 }], false);
 
+console.log('\n— Range totals (Phase 3) —');
+// A quote built from an AI estimate: materials 2480.5, labour 1000–1700.
+// labour_total/grand_total keep the single figures realQuote already has; the
+// range rule only reconciles the four range fields against materials_total.
+const rangeQuote = {
+  ...realQuote,
+  labour_total_min: 1000,
+  labour_total_max: 1700,
+  grand_total_min: 3480.5,
+  grand_total_max: 4180.5,
+};
+// The regression check that matters most: buildQuotePayload() sends none of
+// the range fields today, and that must keep passing untouched.
+expect("create: today's app payload, no range fields", 'quotes.items.create', { ...realQuote }, true);
+expect('create: full consistent range group', 'quotes.items.create', { ...rangeQuote }, true);
+expect('update: full re-save with range group', 'quotes.items.update', { ...rangeQuote }, true);
+expect('create: zero-width range (min = max)', 'quotes.items.create',
+  { ...rangeQuote, labour_total_min: 1350, labour_total_max: 1350,
+    grand_total_min: 3830.5, grand_total_max: 3830.5 }, true);
+expect('create: partial range group (two of four)', 'quotes.items.create',
+  { ...realQuote, labour_total_min: 1000, grand_total_min: 3480.5 }, false);
+expect('update: lone grand_total_max PATCH', 'quotes.items.update', { grand_total_max: 99999999 }, false);
+expect('create: labour min > max', 'quotes.items.create',
+  { ...rangeQuote, labour_total_min: 1700, labour_total_max: 1000,
+    grand_total_min: 4180.5, grand_total_max: 3480.5 }, false);
+expect('create: grand_total_min disagrees with materials + labour_min', 'quotes.items.create',
+  { ...rangeQuote, grand_total_min: 3000 }, false);
+expect('create: grand_total_max disagrees with materials + labour_max', 'quotes.items.create',
+  { ...rangeQuote, grand_total_max: 9999 }, false);
+expect('update: range group without materials_total', 'quotes.items.update',
+  { labour_total_min: 1000, labour_total_max: 1700, grand_total_min: 1000, grand_total_max: 1700 },
+  false);
+expect('create: negative range bound', 'quotes.items.create',
+  { ...rangeQuote, labour_total_min: -100, grand_total_min: 2380.5 }, false);
+expect('create: range bound as numeric string', 'quotes.items.create',
+  { ...rangeQuote, labour_total_max: '1700' }, false);
+
 console.log('\n— Float tolerance —');
 expect('float addition within a cent', 'quotes.items.create',
   { ...realQuote, materials_total: 1234.56, labour_total: 78.9, grand_total: 1234.56 + 78.9 },

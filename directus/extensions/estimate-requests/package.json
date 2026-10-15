@@ -1,0 +1,13 @@
+{
+  "name": "directus-extension-estimate-requests",
+  "version": "1.0.0",
+  "description": "AI estimation job rows: request guards, the estimate worker and the stuck-job sweeper.",
+  "private": true,
+  "type": "module",
+  "directus:extension": {
+    "type": "hook",
+    "path": "index.js",
+    "source": "index.js",
+    "host": "^11.0.0"
+  }
+}

@@ -120,6 +120,11 @@ probe "PATCH B's quote"                          403\|404 PATCH "/items/quotes/$
 # quote.user_created). Enforced by the quote-item-owner-guard hook extension
 # (directus/README.md); these two FAIL until it is deployed on the devbox.
 probe "POST item onto B's quote"                 403\|404 POST  /items/quote_items            "$TOKEN_A" "{\"quote\":$QUOTE_B,\"kind\":\"labour\",\"label\":\"x\",\"amount\":1}"
+# Same attack in Directus's nested M2O form. Directus links {"id": …} to an
+# existing row with no permission check, so the guard accepts plain ids only.
+# Before that rule, only readOne()'s key validation happened to refuse this
+# shape; a 200 here would mean an object id reached the link unchecked.
+probe "POST item onto {id: B's quote}"           403\|404 POST  /items/quote_items            "$TOKEN_A" "{\"quote\":{\"id\":$QUOTE_B},\"kind\":\"labour\",\"label\":\"x\",\"amount\":1}"
 probe "POST item with no quote"                  403\|404 POST  /items/quote_items            "$TOKEN_A" '{"kind":"labour","label":"x","amount":1}'
 # Delete on `quotes` was granted 2026-07-27 (quote deletion is now a real app
 # feature), so this expects 204 rather than the old 403. It runs against a quote
@@ -239,13 +244,30 @@ else
   # travel together with grand = materials + labour. Those entries carry their
   # companions after the named field's value, so the probe is still labelled
   # (and still exercises Update) for the field it's named after.
+  #
+  # Phase 3 fields (RANGE_ENTRIES): the app doesn't write these yet, but the
+  # estimate flow will. The validator only accepts the four range totals as a
+  # complete, consistent group sent with materials_total (which in turn brings
+  # the old trio), so each range entry carries all seven totals:
+  # materials 1, labour 1-3 (single figure 2), grand 2-4 (single figure 3).
+  # These 403 until the section 2 deployment grants quotes Update on the new
+  # fields.
+  RANGE_TOTALS='"materials_total":1,"labour_total":2,"grand_total":3'
+  RANGE_ENTRIES=(
+    "labour_total_min:1,\"labour_total_max\":3,\"grand_total_min\":2,\"grand_total_max\":4,$RANGE_TOTALS"
+    "labour_total_max:3,\"labour_total_min\":1,\"grand_total_min\":2,\"grand_total_max\":4,$RANGE_TOTALS"
+    "grand_total_min:2,\"labour_total_min\":1,\"labour_total_max\":3,\"grand_total_max\":4,$RANGE_TOTALS"
+    "grand_total_max:4,\"labour_total_min\":1,\"labour_total_max\":3,\"grand_total_min\":2,$RANGE_TOTALS"
+    'estimate_request:null'
+  )
   for entry in \
     'customer_name:"probe"' 'job_type:"probe"' \
     'length:1,"unit":"ft"' 'width:1,"unit":"ft"' 'height:1,"unit":"ft"' 'unit:"ft"' \
     'material_brief:"probe"' 'material_zip:"00000"' 'selected_tier:"standard"' \
     'materials_total:1,"labour_total":1,"grand_total":2' 'labour_days:1' 'labour_day_rate:1' \
     'labour_total:1,"materials_total":1,"grand_total":2' \
-    'grand_total:2,"materials_total":1,"labour_total":1' 'status:"draft"'
+    'grand_total:2,"materials_total":1,"labour_total":1' 'status:"draft"' \
+    "${RANGE_ENTRIES[@]}"
   do
     fname="${entry%%:*}"; fval="${entry#*:}"
     probe "UPDATE $fname" 200 PATCH "/items/quotes/$FIELD_TARGET" "$TOKEN_A" "{\"$fname\":$fval}"
@@ -279,6 +301,14 @@ else
 fi
 probe "POST minimal quote (job_type + unit only)"  200 POST "/items/quotes?fields=id" "$TOKEN_A" '{"job_type":"probe-valid","unit":"ft"}'
 
+# Phase 3: a quote built from an estimate carries the four range totals too
+# (labour 1000-1700, so grand = 2480.5 + each bound). Needs quotes Create on
+# the range fields, granted at the section 2 deployment; a 403 before then is
+# that missing permission, not the validator.
+VALID_RANGE_QUOTE='{"customer_name":"probe","job_type":"probe","length":12,"width":10,"height":8,"unit":"ft","material_brief":"probe","material_zip":"07030","selected_tier":"standard","materials_total":2480.5,"labour_days":3,"labour_day_rate":450,"labour_total":1350,"grand_total":3830.5,"labour_total_min":1000,"labour_total_max":1700,"grand_total_min":3480.5,"grand_total_max":4180.5,"status":"draft"}'
+probe "POST full payload with range totals"       200 POST "/items/quotes?fields=id" "$TOKEN_A" "$VALID_RANGE_QUOTE"
+VALID_RANGE_TARGET="$(first_id < "$TMP")"
+
 # Deny cases. None of these create a row, so there is nothing to clean up.
 probe "POST quote, missing job_type"           400 POST /items/quotes "$TOKEN_A" '{"unit":"ft"}'
 probe "POST quote, bogus unit"                 400 POST /items/quotes "$TOKEN_A" '{"job_type":"x","unit":"cubits"}'
@@ -292,26 +322,53 @@ probe "PATCH quote, negative total"             400 PATCH "/items/quotes/$QUOTE_
 probe "PATCH quote, oversized customer_name"    400 PATCH "/items/quotes/$QUOTE_A" "$TOKEN_A" "{\"customer_name\":\"$(printf 'A%.0s' $(seq 1 300))\"}"
 probe "POST item, negative amount"              400 POST /items/quote_items "$TOKEN_A" "{\"kind\":\"labour\",\"label\":\"x\",\"amount\":-1,\"quote\":$QUOTE_A}"
 probe "POST item, bogus kind"                   400 POST /items/quote_items "$TOKEN_A" "{\"kind\":\"consulting\",\"label\":\"x\",\"amount\":1,\"quote\":$QUOTE_A}"
+# Range totals: all four or none, min <= max, grand = materials + labour bound.
+TRIO='"materials_total":10,"labour_total":10,"grand_total":20'
+probe "POST quote, partial range group"         400 POST /items/quotes "$TOKEN_A" "{\"job_type\":\"x\",\"unit\":\"ft\",$TRIO,\"labour_total_min\":5,\"grand_total_min\":15}"
+probe "POST quote, range min > max"             400 POST /items/quotes "$TOKEN_A" "{\"job_type\":\"x\",\"unit\":\"ft\",$TRIO,\"labour_total_min\":15,\"labour_total_max\":5,\"grand_total_min\":25,\"grand_total_max\":15}"
+probe "POST quote, range grand pair disagrees"  400 POST /items/quotes "$TOKEN_A" "{\"job_type\":\"x\",\"unit\":\"ft\",$TRIO,\"labour_total_min\":5,\"labour_total_max\":15,\"grand_total_min\":15,\"grand_total_max\":999}"
 
-# The valid minimal quote above is a real row; remove it.
+# The two valid quotes above are real rows; remove them.
 VALID_MINIMAL="$(curl -s -H "Authorization: Bearer $TOKEN_A" "$BASE_URL/items/quotes?limit=1&sort=-id&filter[job_type][_eq]=probe-valid&fields=id" | first_id)"
 [[ -n "$VALID_MINIMAL" ]] && curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $TOKEN_A" "$BASE_URL/items/quotes/$VALID_MINIMAL"
+[[ -n "$VALID_RANGE_TARGET" ]] && curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $TOKEN_A" "$BASE_URL/items/quotes/$VALID_RANGE_TARGET"
 
 echo
 echo "== Group H: estimate_requests / price_cache (Phase 3 section 1) =="
 # Users create estimate jobs with input fields only, read only their own rows
 # (without the server's cost log), and can never update, delete or touch the
 # price cache. App Users can't delete estimate rows, so each run leaves two
-# job_type="probe" rows behind; clear them from the admin now and then.
-ESTIMATE_INPUT='{"job_type":"probe","length":12,"width":10,"height":8,"unit":"ft","brief":"","zip":"","photos":[]}'
+# rows behind (more if the guards aren't loaded and a deny probe below got
+# through). job_type has to be a real room type now, so the marker is
+# brief="probe": clear those rows from the admin now and then.
+ESTIMATE_INPUT='{"job_type":"Kitchen","length":12,"width":10,"height":8,"unit":"ft","brief":"probe","zip":"","photos":[]}'
 probe "POST estimate (unauthenticated)"          403      POST "/items/estimate_requests"  none "$ESTIMATE_INPUT"
 probe "POST estimate, input fields only"         200      POST "/items/estimate_requests?fields=id" "$TOKEN_A" "$ESTIMATE_INPUT"
 # UUID primary key, so the id is a quoted string rather than a number.
 ESTIMATE_A="$(extract id < "$TMP")"
 # Server-owned fields aren't in the Create field list, so Directus rejects the
 # whole request. This is what stops a user forging a finished estimate.
-probe "POST estimate setting status"             403      POST "/items/estimate_requests" "$TOKEN_A" '{"job_type":"probe","length":1,"width":1,"unit":"ft","status":"done"}'
-probe "POST estimate setting result"             403      POST "/items/estimate_requests" "$TOKEN_A" '{"job_type":"probe","length":1,"width":1,"unit":"ft","result":{}}'
+# The rest of each payload must be valid: Directus runs the create filter
+# (the estimate-requests guards) BEFORE the field permission check, so an
+# invalid payload would come back 400 and never reach the 403 tested here.
+probe "POST estimate setting status"             403      POST "/items/estimate_requests" "$TOKEN_A" '{"job_type":"Kitchen","length":1,"width":1,"height":8,"unit":"ft","brief":"probe","status":"done"}'
+probe "POST estimate setting result"             403      POST "/items/estimate_requests" "$TOKEN_A" '{"job_type":"Kitchen","length":1,"width":1,"height":8,"unit":"ft","brief":"probe","result":{}}'
+
+# Request validation (estimate-requests extension, guards.js). As in Group G,
+# a 200 where 400/403 is expected means the extension isn't loaded on the box,
+# not that the rule is wrong; and a 200 here also leaves a row behind. The
+# accept probe is "input fields only" above. Unit-level coverage of the same
+# rules is `node scripts/test-estimate-guards.mjs`.
+EST_DIMS='"length":12,"width":10,"height":8,"unit":"ft","brief":"probe"'
+probe "POST estimate, missing length"            400 POST /items/estimate_requests "$TOKEN_A" '{"job_type":"Kitchen","width":10,"height":8,"unit":"ft","brief":"probe"}'
+probe "POST estimate, bogus unit"                400 POST /items/estimate_requests "$TOKEN_A" '{"job_type":"Kitchen","length":12,"width":10,"height":8,"unit":"cubits","brief":"probe"}'
+probe "POST estimate, length out of range"       400 POST /items/estimate_requests "$TOKEN_A" '{"job_type":"Kitchen","length":5000,"width":10,"height":8,"unit":"ft","brief":"probe"}'
+probe "POST estimate, unknown job_type"          400 POST /items/estimate_requests "$TOKEN_A" "{\"job_type\":\"probe\",$EST_DIMS}"
+probe "POST estimate, Painting without height"   400 POST /items/estimate_requests "$TOKEN_A" '{"job_type":"Painting","length":12,"width":10,"unit":"ft","brief":"probe"}'
+probe "POST estimate, 4 photos"                  400 POST /items/estimate_requests "$TOKEN_A" "{\"job_type\":\"Kitchen\",$EST_DIMS,\"photos\":[\"00000000-0000-4000-8000-000000000001\",\"00000000-0000-4000-8000-000000000002\",\"00000000-0000-4000-8000-000000000003\",\"00000000-0000-4000-8000-000000000004\"]}"
+probe "POST estimate, bad zip"                   400 POST /items/estimate_requests "$TOKEN_A" "{\"job_type\":\"Kitchen\",$EST_DIMS,\"zip\":\"ABCDE\"}"
+# Missing and someone else's file are deliberately the same 403.
+probe "POST estimate, made-up photo id"          403 POST /items/estimate_requests "$TOKEN_A" "{\"job_type\":\"Kitchen\",$EST_DIMS,\"photos\":[\"00000000-0000-4000-8000-000000000001\"]}"
 
 if [[ -z "$ESTIMATE_A" ]]; then
   printf '  \033[31mFAIL\033[0m  %-52s -> setup failed (A could not create)\n' "estimate read/write probes"; ((fail++))
@@ -350,9 +407,25 @@ probe "GET price_cache (server-only)"            403      GET  /items/price_cach
 probe "POST price_cache (server-only)"           403      POST /items/price_cache           "$TOKEN_A" '{"product_key":"x","zip3":"070","unit_price":1,"checked_at":"2026-01-01T00:00:00Z"}'
 probe "GET price_cache (unauthenticated)"        403      GET  /items/price_cache           none
 
-# New quotes fields are Read-only for now; Create/Update land with their
-# validator rules in section 2.
+# The app doesn't read the new quotes fields yet (so they're not in Group F's
+# QUOTE_DETAIL_FIELDS), but the Read grant must already be in place.
 probe "READ new quotes fields (estimate link, ranges)" 200 GET "/items/quotes?limit=1&fields=id,estimate_request,labour_total_min,labour_total_max,grand_total_min,grand_total_max" "$TOKEN_A"
+
+# Estimate link ownership (quote-item-owner-guard): a quote may only point at
+# the caller's own estimate. Runs on the probe-created quote from Group B so no
+# real quote is touched, and reuses the two estimates created above. Needs
+# quotes Update on `estimate_request`, granted at the section 2 deployment: a
+# 403 on the first probe before then is that missing permission. A 200 on the
+# second means the guard isn't loaded.
+if [[ -z "$CREATED_QUOTE" || -z "$ESTIMATE_A" || -z "$ESTIMATE_B" ]]; then
+  printf '  \033[31mFAIL\033[0m  %-52s -> setup failed (missing quote or estimates)\n' "estimate link probes"; ((fail++))
+else
+  probe "PATCH own quote -> own estimate"          200      PATCH "/items/quotes/$CREATED_QUOTE" "$TOKEN_A" "{\"estimate_request\":\"$ESTIMATE_A\"}"
+  probe "PATCH own quote -> B's estimate"          403\|404 PATCH "/items/quotes/$CREATED_QUOTE" "$TOKEN_A" "{\"estimate_request\":\"$ESTIMATE_B\"}"
+  # A nested object would be linked by Directus without any read check, so
+  # the guard refuses anything but a plain id.
+  probe "PATCH own quote -> {id: B's estimate}"    403\|404 PATCH "/items/quotes/$CREATED_QUOTE" "$TOKEN_A" "{\"estimate_request\":{\"id\":\"$ESTIMATE_B\"}}"
+fi
 
 echo
 echo "== Cleanup =="

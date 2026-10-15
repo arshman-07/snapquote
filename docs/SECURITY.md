@@ -217,12 +217,12 @@ The starting point, so we know what we're fixing:
   - They can't update or delete them.
   - `price_cache` is closed to everyone but admin.
   - Verified by probe Group H (§3.1).
-- ❓ **Photo file ownership on `estimate_requests` (open, for section 2).** `photos` is a
+- 🔜 **Photo file ownership on `estimate_requests` — code written 2026-10-14, awaiting deploy.** `guards.js` refuses any photo id not uploaded by the caller (403, missing and foreign look the same), non-images and files over 10 MB. `photos` is a
   JSON list of file ids, so Directus doesn't check that the files belong to the caller.
   This is the same kind of gap as `quote_items` create (§2.2a). Section 2's filter hook
   must confirm each id is the caller's own upload before the AI ever sees it, or a user
   could get someone else's photo described back to them.
-- ❓ **Foreign estimate link on `quotes` (open, for section 2).** Once `quotes` Create/Update
+- 🔜 **Foreign estimate link on `quotes` — code written 2026-10-14, awaiting deploy.** `quote-item-owner-guard` loads the estimate as the caller and refuses anything but a plain id. The same plain-id rule now also hardens the existing `quote_items.quote` check: a nested `{id: …}` object was only refused by accident, by Directus's key validation. Once `quotes` Create/Update
   grant `estimate_request`, the payload validator must reject an estimate id the caller
   doesn't own. Not exploitable today because those fields are Read-only.
 - ❓ **Admin account hygiene** — strong unique password on the Directus admin,
@@ -385,8 +385,10 @@ Rejected alternatives:
 
 ### 2.6 Abuse & cost controls (Phase 3)
 
-- ❓ **Rate limiting on the AI estimation endpoint** — per-user/per-day caps
+- 🔜 **Rate limiting on the AI estimation endpoint** — per-user/per-day caps
   (OPEN-QUESTIONS #11). A stolen token shouldn't be able to run up the AI bill.
+  Built 2026-10-14 in `guards.js` (rolling 24 h, 429). It's switched off with
+  `ESTIMATE_DAILY_CAP=0` until launch. Searches are also capped at 5 per tier.
 - ❓ **Directus rate limiting** (`RATE_LIMITER_*` env) on the API generally.
 
 ### 2.7 Device & app-level

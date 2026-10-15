@@ -18,14 +18,17 @@
  * 2. **Only judge what you were sent — but don't let "not sent" become a
  *    loophole.** Directus PATCHes are partial: the rename dialog sends
  *    `{customer_name}` alone. Every check is therefore keyed on the field
- *    being *present* in the payload. Two places need to check *how much* of a
- *    related group is present, not just whether one field is: the totals
+ *    being *present* in the payload. Three places need to check *how much* of
+ *    a related group is present, not just whether one field is: the totals
  *    cross-check requires all three of materials_total/labour_total/
  *    grand_total together or none at all (a lone `grand_total` used to skip
- *    the check entirely rather than being reconciled against it), and a
- *    dimension (length/width/height) requires `unit` in the same payload,
- *    because guessing the bound from a union of both units' ranges is itself
- *    unsound — see the dimension-bounds comment below.
+ *    the check entirely rather than being reconciled against it); the Phase 3
+ *    range totals (labour_total_min/max, grand_total_min/max) likewise travel
+ *    as a group of four, and only alongside materials_total, so they can be
+ *    reconciled the same way; and a dimension (length/width/height) requires
+ *    `unit` in the same payload, because guessing the bound from a union of
+ *    both units' ranges is itself unsound — see the dimension-bounds comment
+ *    below.
  *
  * Hand-written ESM — no build step. See ../README.md for deployment.
  */
@@ -66,6 +69,10 @@ const DAYS_MAX = 3650;
 // grand_total is computed as materials + labour in getQuoteTotal(), so the
 // stored trio must agree. A cent of slack absorbs float addition.
 const TOTAL_TOLERANCE = 0.01;
+
+// Phase 3 (contract v1, OQ #3b): an AI estimate prices labour as a range, so a
+// quote built from one stores min/max alongside the single-figure totals.
+const RANGE_FIELDS = ['labour_total_min', 'labour_total_max', 'grand_total_min', 'grand_total_max'];
 
 // Fields without which a quote is meaningless. Enforced on create only —
 // updates are partial by nature.
@@ -156,10 +163,11 @@ function validateQuote(item, isCreate, errors) {
   checkNumber(item, 'labour_days', { min: 0, max: DAYS_MAX }, errors);
   checkNumber(item, 'labour_day_rate', { min: 0, max: MONEY_MAX }, errors);
 
-  for (const field of ['materials_total', 'labour_total', 'grand_total']) {
+  for (const field of ['materials_total', 'labour_total', 'grand_total', ...RANGE_FIELDS]) {
     checkNumber(item, field, { min: 0, max: MONEY_MAX }, errors);
   }
   checkTotalsAgree(item, errors);
+  checkRangesAgree(item, errors);
 }
 
 function validateItem(item, isCreate, errors) {
@@ -272,13 +280,65 @@ function checkTotalsAgree(item, errors) {
     return;
   }
 
-  const [materials, labour, grand] = fields.map((field) =>
-    typeof item[field] === 'number' && Number.isFinite(item[field]) ? item[field] : 0,
-  );
+  const [materials, labour, grand] = fields.map((field) => numberOrZero(item[field]));
 
   if (Math.abs(materials + labour - grand) > TOTAL_TOLERANCE) {
     errors.push('"grand_total" must equal materials_total + labour_total.');
   }
+}
+
+/**
+ * The range totals follow the same rules as the trio above, for the same
+ * reasons, plus the obvious ordering one:
+ *
+ * - All four arrive **together or not at all**. A lone grand_total_max would
+ *   otherwise be bounded only by MONEY_MAX — the lone-grand_total bug again.
+ * - They must come with `materials_total`, because both grand bounds are
+ *   reconciled against it. Its presence in turn brings in the whole trio via
+ *   checkTotalsAgree, so a range write is always a complete totals write.
+ * - min ≤ max for each pair, and grand_min/grand_max = materials + labour_min/
+ *   labour_max within TOTAL_TOLERANCE (materials has no range of its own:
+ *   material prices are looked up, not estimated).
+ *
+ * Nulls count as 0, consistent with checkTotalsAgree: a range-less estimate
+ * can still be sent as four nulls. Today's app sends none of these fields, so
+ * none of this runs for its saves; non-numbers are already reported by
+ * checkNumber and only need to not crash the arithmetic here.
+ */
+function checkRangesAgree(item, errors) {
+  const present = RANGE_FIELDS.filter((field) => has(item, field));
+
+  if (present.length === 0) return; // ranges untouched by this write
+
+  if (present.length < RANGE_FIELDS.length) {
+    errors.push('"' + RANGE_FIELDS.join('", "') + '" must be sent together.');
+    return;
+  }
+
+  if (!has(item, 'materials_total')) {
+    errors.push('"materials_total" must be sent with the range totals.');
+    return;
+  }
+
+  const materials = numberOrZero(item.materials_total);
+  const [labourMin, labourMax, grandMin, grandMax] = RANGE_FIELDS.map((field) => numberOrZero(item[field]));
+
+  if (labourMin > labourMax) {
+    errors.push('"labour_total_min" must not exceed "labour_total_max".');
+  }
+  if (grandMin > grandMax) {
+    errors.push('"grand_total_min" must not exceed "grand_total_max".');
+  }
+  if (Math.abs(materials + labourMin - grandMin) > TOTAL_TOLERANCE) {
+    errors.push('"grand_total_min" must equal materials_total + labour_total_min.');
+  }
+  if (Math.abs(materials + labourMax - grandMax) > TOTAL_TOLERANCE) {
+    errors.push('"grand_total_max" must equal materials_total + labour_total_max.');
+  }
+}
+
+function numberOrZero(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 /**

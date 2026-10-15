@@ -178,3 +178,22 @@ check; its first two rows are the regression guard:
   the app.
 - The twelve deny rows — must be **400**. A **200** here means the extension
   didn't load, not that the rule is wrong.
+
+---
+
+## `extensions/estimate-requests`
+
+The Phase 3 AI estimation backend (design: `docs/BACKEND.md` "Estimation architecture";
+contract: `docs/tasks/ai-material-estimation.md`). One hook extension in three parts, wired
+together in `index.js`, with every setting read from env in `config.js`:
+
+| Part | File(s) | What it does |
+|---|---|---|
+| Guards | `guards.js` | Filter on `estimate_requests` create: inputs, `room_types` match, height unless Flooring, ZIP format, photo ownership/type/size, daily cap (`ESTIMATE_DAILY_CAP`, 0 = off). |
+| Worker | `worker.js`, `row-store.js`, `heartbeat.js`, `result.js`, `geometry.js`, `pricing.js`, `price-cache.js`, `photos.js`, `providers/`, `search/` | Action after create: claims the row, runs the three tiers in parallel through the provider-swappable `estimateTier()` interface, writes each slot as it lands, does all dollar maths server-side. |
+| Sweeper | `sweeper.js` | Every minute: retries stuck `pending` rows, fails them after `ESTIMATE_MAX_ATTEMPTS`. |
+
+Like the other extensions: hand-written ESM, no build step, no npm dependencies. **Copy the
+whole folder**, because `index.js` imports its siblings. Unit tests (no server):
+`node scripts/test-estimate-guards.mjs`, `test-estimate-worker.mjs` and `test-estimate-sweeper.mjs`.
+Deploy steps and the required env vars: [`docs/tasks/phase3-section2-deploy.md`](../docs/tasks/phase3-section2-deploy.md).
