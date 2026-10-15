@@ -1,33 +1,40 @@
 import { useRouter } from 'expo-router';
 import { Minus, Plus } from 'lucide-react-native';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { Key } from '@/components/button';
 import { Chip } from '@/components/chip';
+import { LoadingState } from '@/components/data-state';
 import { Field } from '@/components/field';
-import { Panel } from '@/components/panel';
-import { QuoteStepScreen } from '@/components/quote-step-screen';
+import { Section } from '@/components/panel';
+import { FallbackNote, QuoteStepScreen } from '@/components/quote-step-screen';
 import { Readout, ReadoutText } from '@/components/readout';
 import { StepFooter } from '@/components/step-footer';
 import { ThemedText } from '@/components/themed-text';
-import { CURRENCY_CODE, LABOUR_RATE_PRESETS, formatAmount, formatMoney } from '@/constants/quote';
-import { Radius, Spacing } from '@/constants/theme';
+import {
+  CURRENCY_CODE,
+  LABOUR_RATE_PRESETS,
+  formatAmount,
+  formatMoney,
+  moneyLabel,
+} from '@/constants/quote';
+import { MinTouchTarget, Radius, Spacing } from '@/constants/theme';
 import { getLabourTotal, useQuoteDraft } from '@/context/quote-draft';
 import { useLabourRates } from '@/hooks/use-labour-rates';
-import { useShadows, useTheme } from '@/hooks/use-theme';
+import { useTheme } from '@/hooks/use-theme';
+import { isNetworkError } from '@/lib/query-state';
 
 // Step 4 — Labour. Priced as days on site × a daily rate (USD). Days use a
-// physical stepper (two round keys either side of a recessed counter window);
-// the rate has latching quick-pick chips plus a custom field, and the running
-// labour total lights up on a readout screen as they go.
+// stepper (− count +) that VoiceOver treats as one adjustable control; the rate
+// has quick-pick pills plus a custom field, and the running labour total
+// appears underneath as they go.
 //
-// Currency is stated once in the "Daily rate" label, so the chips and field
-// below it are bare; the readout stands alone, so it carries its own "$".
+// Currency is stated once in the "Daily rate" heading, so the pills and field
+// below it are bare; the total stands alone, so it carries its own "$".
 export default function LabourScreen() {
   const router = useRouter();
   const { draft, updateDraft } = useQuoteDraft();
   const theme = useTheme();
-  const shadows = useShadows();
 
   // Quick-pick rates come from Directus. On error/offline — or an empty,
   // unseeded collection — fall back to the static presets so the step always
@@ -40,9 +47,18 @@ export default function LabourScreen() {
   const days = parseInt(draft.labourDays || '0', 10) || 0;
   const rate = parseFloat(draft.labourDayRate);
   const labourTotal = getLabourTotal(draft);
+  const daysText = `${days} ${days === 1 ? 'day' : 'days'}`;
 
   // Both pieces are required before moving on, matching the other steps.
   const canContinue = days > 0 && rate > 0;
+  // Said right above the disabled Continue, so it never just sits there greyed.
+  const blockedReason = canContinue
+    ? null
+    : days <= 0 && !(rate > 0)
+      ? 'Add days on site and a daily rate to continue.'
+      : days <= 0
+        ? 'Add at least one day on site to continue.'
+        : 'Set a daily rate to continue.';
 
   // Stepper writes the day count straight back to the draft as a string.
   function setDays(next: number) {
@@ -52,35 +68,45 @@ export default function LabourScreen() {
   return (
     <QuoteStepScreen
       step={4}
-      overline={draft.jobType ?? 'New quote'}
+      overline={draft.jobType ?? undefined}
       title="Add labour"
       description="Roughly how many days on site, and your daily rate?"
       footer={
-        <StepFooter
-          primaryLabel="Continue"
-          primaryDisabled={!canContinue}
-          onPrimary={() => router.push('/summary')}
-          onBack={() => router.back()}
-        />
+        <View style={styles.footer}>
+          {blockedReason && (
+            <ThemedText type="caption" themeColor="muted" style={styles.reason}>
+              {blockedReason}
+            </ThemedText>
+          )}
+          <StepFooter
+            primaryLabel="Continue"
+            primaryDisabled={!canContinue}
+            onPrimary={() => router.push('/summary')}
+          />
+        </View>
       }>
-      {/* Days on site — the count is the loudest thing here, so it sits in its
-          own recessed window between the two keys. */}
-      <Panel style={styles.panel}>
-        <ThemedText type="label">Days on site</ThemedText>
-        <View style={styles.stepper}>
+      <Section title="Days on site">
+        {/* One adjustable element for VoiceOver (swipe up/down to change);
+            the − / + keys inside are for touch. */}
+        <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Days on site"
+          accessibilityValue={{ text: daysText }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === 'increment') setDays(days + 1);
+            if (e.nativeEvent.actionName === 'decrement') setDays(days - 1);
+          }}
+          style={styles.stepper}>
           <Key
             onPress={() => setDays(days - 1)}
             disabled={days <= 0}
             accessibilityLabel="One day fewer"
-            faceStyle={styles.stepperKey}>
+            faceStyle={[styles.stepperKey, { borderColor: theme.inputBorder }]}>
             <Minus size={22} strokeWidth={2} color={theme.ink} />
           </Key>
-          <View
-            style={[
-              styles.counter,
-              { backgroundColor: theme.background, boxShadow: shadows.recessed },
-            ]}
-            accessibilityLabel={`${days} ${days === 1 ? 'day' : 'days'}`}>
+          <View style={styles.counter}>
             <ThemedText type="display" tabular>
               {days}
             </ThemedText>
@@ -89,26 +115,22 @@ export default function LabourScreen() {
           <Key
             onPress={() => setDays(days + 1)}
             accessibilityLabel="One day more"
-            faceStyle={styles.stepperKey}>
+            faceStyle={[styles.stepperKey, { borderColor: theme.inputBorder }]}>
             <Plus size={22} strokeWidth={2} color={theme.ink} />
           </Key>
         </View>
-      </Panel>
+      </Section>
 
-      {/* Daily rate — quick-pick chips plus a custom field. */}
-      <View style={styles.section}>
-        <ThemedText type="label">Daily rate ({CURRENCY_CODE})</ThemedText>
+      <Section title={`Daily rate (${CURRENCY_CODE})`}>
         {ratesQuery.isLoading ? (
-          <View style={styles.chipLoading}>
-            <ActivityIndicator />
-            <ThemedText type="caption">Loading rates…</ThemedText>
-          </View>
+          <LoadingState label="Loading rates…" />
         ) : (
-          <View style={styles.chipRow}>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Daily rate" style={styles.chipRow}>
             {ratePresets.map((preset) => (
               <Chip
                 key={preset}
                 label={`${formatAmount(preset)} / day`}
+                accessibilityLabel={`${moneyLabel(preset)} per day`}
                 selected={String(preset) === draft.labourDayRate}
                 onPress={() => updateDraft({ labourDayRate: String(preset) })}
                 tabular
@@ -116,44 +138,59 @@ export default function LabourScreen() {
             ))}
           </View>
         )}
-        {/* Only badge the fallback as "offline" when the fetch actually failed;
-            an empty-but-reachable collection just silently shows the defaults. */}
-        {ratesQuery.isError && <ThemedText type="caption">Offline — showing default rates.</ThemedText>}
-        {/* No "$" prefix — the section label already states the currency. */}
+        {ratesQuery.isError && (
+          <FallbackNote
+            message={
+              isNetworkError(ratesQuery.error)
+                ? 'Offline — showing default rates.'
+                : "Couldn't load your rates — showing defaults."
+            }
+            onRetry={() => void ratesQuery.refetch()}
+            retrying={ratesQuery.isFetching}
+          />
+        )}
+        {/* The server answered but has no rates set up: say these are
+            defaults rather than passing them off as the user's own. */}
+        {ratesQuery.isSuccess && liveRates.length === 0 && (
+          <FallbackNote message="No saved rates yet — showing defaults." />
+        )}
+        {/* No "$" prefix — the heading already states the currency. */}
         <Field
           label="Custom rate"
+          accessibilityLabel="Custom daily rate, in dollars"
           value={draft.labourDayRate}
           onChangeText={(labourDayRate) => updateDraft({ labourDayRate })}
           keyboardType="decimal-pad"
           placeholder="0"
           suffix="/ day"
         />
-      </View>
+      </Section>
 
-      {/* Live labour total, mirroring the floor-area readout on Dimensions. */}
+      {/* Live labour total, mirroring the floor area on Dimensions. One element
+          for VoiceOver, with the money said in words. */}
       {labourTotal > 0 && (
-        <Readout>
-          <ReadoutText variant="label">Estimated labour</ReadoutText>
-          <ReadoutText variant="figure" numberOfLines={1} adjustsFontSizeToFit>
-            {formatMoney(labourTotal)}
-          </ReadoutText>
-          <ReadoutText>
-            {days} {days === 1 ? 'day' : 'days'} × {formatMoney(rate)} / day
-          </ReadoutText>
-        </Readout>
+        <View
+          accessible
+          accessibilityLabel={`Estimated labour, ${moneyLabel(labourTotal)}. ${daysText} at ${moneyLabel(rate)} per day`}>
+          <Readout>
+            <ReadoutText variant="label">Estimated labour</ReadoutText>
+            <ReadoutText variant="figure">{formatMoney(labourTotal)}</ReadoutText>
+            <ReadoutText>
+              {daysText} × {formatMoney(rate)} / day
+            </ReadoutText>
+          </Readout>
+        </View>
       )}
     </QuoteStepScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: {
-    gap: Spacing.three,
-    // Clear the corner screws.
-    paddingTop: Spacing.five,
+  footer: {
+    gap: Spacing.two,
   },
-  section: {
-    gap: Spacing.three,
+  reason: {
+    textAlign: 'center',
   },
   stepper: {
     flexDirection: 'row',
@@ -161,26 +198,18 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   stepperKey: {
-    width: 56,
-    height: 56,
+    width: MinTouchTarget + Spacing.one,
+    height: MinTouchTarget + Spacing.one,
     borderRadius: Radius.full,
+    borderWidth: 1,
   },
   counter: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.md,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    // Wide enough that neighbouring keys' shadows don't merge.
-    gap: Spacing.three,
-  },
-  chipLoading: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: Spacing.two,
-    paddingVertical: Spacing.two,
   },
 });
