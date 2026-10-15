@@ -55,12 +55,17 @@ export default function DimensionsScreen() {
   const heightRef = useRef<TextInput>(null);
 
   // Room types come from Directus. While loading we show a spinner; on error /
-  // offline we fall back to the static list so a quote can always be started.
+  // offline — or when the server answers with an empty list — we fall back to
+  // the static list so a quote can always be started (an empty row of chips
+  // would leave Continue unreachable).
   const roomTypesQuery = useRoomTypes();
+  const serverRoomTypes = roomTypesQuery.data ?? [];
   const roomTypes: RoomTypeChip[] =
-    roomTypesQuery.data?.map((rt) => ({ id: rt.id, name: rt.name })) ??
-    JOB_TYPES.map((name) => ({ id: null, name }));
+    serverRoomTypes.length > 0
+      ? serverRoomTypes.map((rt) => ({ id: rt.id, name: rt.name }))
+      : JOB_TYPES.map((name) => ({ id: null, name }));
   const usingFallback = roomTypesQuery.isError;
+  const emptyFallback = roomTypesQuery.isSuccess && serverRoomTypes.length === 0;
 
   // RHF owns the form locally, seeded from the draft so values survive
   // back-navigation into this step. It only writes back to the shared draft on a
@@ -146,6 +151,8 @@ export default function DimensionsScreen() {
             retrying={roomTypesQuery.isFetching}
           />
         )}
+        {/* Reachable server, nothing configured: say these are defaults. */}
+        {emptyFallback && <FallbackNote message="Showing a default room list." />}
       </Section>
 
       {/* Units. Changing it re-runs validation because the allowed dimension
