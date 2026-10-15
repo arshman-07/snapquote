@@ -119,7 +119,12 @@ export function QuoteActionsDialog({
             // Under Reduce Motion the sheet just appears with the fade.
             entering={reduceMotion ? undefined : SlideInDown.duration(250)}
             style={styles.sheetWrap}>
-            <Sheet modal style={styles.sheet}>
+            <Sheet
+              modal
+              // VoiceOver's escape gesture closes the sheet, like the backdrop
+              // tap — but not mid-save/delete, same as every other way out.
+              onAccessibilityEscape={busy ? undefined : onCancel}
+              style={styles.sheet}>
               <ScrollView
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={[

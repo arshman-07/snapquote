@@ -52,8 +52,13 @@ export default function HomeScreen() {
           state (one query, so one message and one Retry). */}
       {latest && (
         <Readout>
-          <ReadoutText variant="label">Latest quote</ReadoutText>
-          <ReadoutText variant="figure" accessibilityLabel={moneyLabel(latest.grand_total ?? 0)}>
+          {/* Hidden from VoiceOver: the figure speaks "Latest quote, N dollars". */}
+          <ReadoutText variant="label" accessibilityElementsHidden importantForAccessibility="no">
+            Latest quote
+          </ReadoutText>
+          <ReadoutText
+            variant="figure"
+            accessibilityLabel={`Latest quote, ${moneyLabel(latest.grand_total ?? 0)}`}>
             {formatMoney(latest.grand_total ?? 0)}
           </ReadoutText>
           <ReadoutText>

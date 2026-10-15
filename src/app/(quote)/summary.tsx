@@ -112,13 +112,17 @@ export default function SummaryScreen() {
       {/* The grand total — the largest text on the screen (40pt, above the
           28pt title), never shrunk to fit; at large sizes it wraps. */}
       <Readout>
-        <ReadoutText variant="label">Estimate</ReadoutText>
+        {/* Hidden from VoiceOver: the figure below speaks "Estimate, N dollars". */}
+        <ReadoutText variant="label" accessibilityElementsHidden importantForAccessibility="no">
+          Estimate
+        </ReadoutText>
         <ReadoutText variant="figure" accessibilityLabel={`Estimate, ${moneyLabel(total)}`}>
           {formatMoney(total)}
         </ReadoutText>
         {recap ? <ReadoutText>{recap}</ReadoutText> : null}
-        {/* Status in words. Drafts get the orange badge; final quotes need none. */}
-        {!final && <Badge label="Draft" tone="accent" />}
+        {/* Status in words. Neutral here, not orange: the progress bar is this
+            step's one accent element. Final quotes need no badge. */}
+        {!final && <Badge label="Draft" tone="neutral" />}
       </Readout>
 
       {/* Optional label for the quote. Left blank, the lists fall back to the

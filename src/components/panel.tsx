@@ -51,14 +51,19 @@ export function Section({ children, title, separated, style }: SectionProps) {
  * `modal` tells VoiceOver to ignore everything behind the sheet. Set it only
  * when the sheet really is presented over the page (inside a `Modal`);
  * otherwise the rest of the screen becomes unreachable.
+ *
+ * `onAccessibilityEscape` handles VoiceOver's two-finger "Z" scrub — the
+ * standard way to dismiss a modal without finding its Cancel button.
  */
 export function Sheet({
   children,
   modal,
+  onAccessibilityEscape,
   style,
 }: {
   children: ReactNode;
   modal?: boolean;
+  onAccessibilityEscape?: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTheme();
@@ -67,6 +72,7 @@ export function Sheet({
   return (
     <View
       accessibilityViewIsModal={modal}
+      onAccessibilityEscape={onAccessibilityEscape}
       style={[styles.sheet, { backgroundColor: theme.surface, boxShadow: shadows.sheet }, style]}>
       {children}
     </View>
