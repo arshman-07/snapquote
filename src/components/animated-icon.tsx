@@ -24,40 +24,37 @@ export function AnimatedSplashOverlay() {
   const reduceMotion = useReduceMotion();
   const [visible, setVisible] = useState(true);
 
-  // The exit animation, built once per Reduce Motion setting (not on every
-  // render). The callback unmounts the overlay when the animation finishes.
-  const exit = useMemo(() => {
-    const keyframe = reduceMotion
-      ? // Reduce Motion: a plain fade, no scaling.
-        new Keyframe({
-          0: { opacity: 1 },
-          100: { opacity: 0 },
-        })
-      : new Keyframe({
-          0: {
-            transform: [{ scale: INITIAL_SCALE_FACTOR }],
-            opacity: 1,
-          },
-          20: {
-            opacity: 1,
-          },
-          70: {
-            opacity: 0,
-            easing: Easing.elastic(0.7),
-          },
-          100: {
-            opacity: 0,
-            transform: [{ scale: 1 }],
-            easing: Easing.elastic(0.7),
-          },
-        });
-    return keyframe.duration(DURATION).withCallback((finished) => {
-      'worklet';
-      if (finished) {
-        scheduleOnRN(setVisible, false);
-      }
-    });
-  }, [reduceMotion]);
+  // The exit animation (scale + fade), built once rather than on every
+  // render. The callback hides the overlay whether or not the animation
+  // reports `finished`: if Reanimated skips or interrupts it, `finished` is
+  // false, and gating on it would leave an opaque sheet over the app forever.
+  const exit = useMemo(
+    () =>
+      new Keyframe({
+        0: {
+          transform: [{ scale: INITIAL_SCALE_FACTOR }],
+          opacity: 1,
+        },
+        20: {
+          opacity: 1,
+        },
+        70: {
+          opacity: 0,
+          easing: Easing.elastic(0.7),
+        },
+        100: {
+          opacity: 0,
+          transform: [{ scale: 1 }],
+          easing: Easing.elastic(0.7),
+        },
+      })
+        .duration(DURATION)
+        .withCallback(() => {
+          'worklet';
+          scheduleOnRN(setVisible, false);
+        }),
+    [],
+  );
 
   if (!visible) return null;
 
@@ -68,7 +65,11 @@ export function AnimatedSplashOverlay() {
     return <View style={sheet} />;
   }
 
-  // Restore finished. Swapping to an Animated.View mounts a new element, so
+  // Restore finished. Under Reduce Motion there is no exit animation at all:
+  // the overlay simply goes away.
+  if (reduceMotion) return null;
+
+  // Swapping to an Animated.View mounts a new element, so
   // its `entering` animation (the fade-out above) starts now, not at launch.
   return <Animated.View entering={exit} style={sheet} />;
 }
