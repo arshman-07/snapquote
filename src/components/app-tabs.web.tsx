@@ -9,13 +9,14 @@ import {
 import React from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
 
-import { Led } from './led';
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, MinTouchTarget, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+// Web only: a minimal top bar standing in for the native tab bar. Each href
+// lands in its tab's route group (`(home)`, `(quotes)`); the URLs are unchanged.
 export default function AppTabs() {
   return (
     <Tabs>
@@ -34,17 +35,18 @@ export default function AppTabs() {
   );
 }
 
-// Selection is carried by weight and colour rather than a filled pill — a row
-// of rounded chips inside a rounded bar is exactly the card-in-card stacking
-// the design rules call out.
+// Selection is carried by weight and colour, and exposed to assistive tech as
+// the tab's selected state. At least 44pt tall so it's a comfortable target.
 export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
   return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
-      <View style={styles.tabButtonView}>
-        <ThemedText type={isFocused ? 'bodyBold' : 'body'} themeColor={isFocused ? 'ink' : 'muted'}>
-          {children}
-        </ThemedText>
-      </View>
+    <Pressable
+      {...props}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: !!isFocused }}
+      style={({ pressed }) => [styles.tabButton, pressed && styles.pressed]}>
+      <ThemedText type={isFocused ? 'bodyBold' : 'body'} themeColor={isFocused ? 'ink' : 'muted'}>
+        {children}
+      </ThemedText>
     </Pressable>
   );
 }
@@ -55,10 +57,9 @@ export function CustomTabList(props: TabListProps) {
   return (
     <ThemedView {...props} style={[styles.tabListContainer, { borderBottomColor: theme.hairline }]}>
       <View style={styles.innerContainer}>
-        {/* Same power-LED nameplate as the native screens. */}
-        <View style={styles.brand}>
-          <Led tone="accent" label="SnapQuote" />
-        </View>
+        <ThemedText type="bodyBold" style={styles.brand}>
+          SnapQuote
+        </ThemedText>
 
         {props.children}
       </View>
@@ -77,7 +78,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   innerContainer: {
-    paddingVertical: Spacing.two,
     flexDirection: 'row',
     alignItems: 'center',
     flexGrow: 1,
@@ -90,7 +90,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.6,
   },
-  tabButtonView: {
-    paddingVertical: Spacing.one,
+  tabButton: {
+    minHeight: MinTouchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.two,
   },
 });

@@ -1,15 +1,14 @@
 import { useRouter } from 'expo-router';
 import { Alert, StyleSheet, Switch, View } from 'react-native';
 
-import { Divider } from '@/components/divider';
 import { Field } from '@/components/field';
-import { Led } from '@/components/led';
-import { Panel } from '@/components/panel';
+import { Badge } from '@/components/led';
+import { Section } from '@/components/panel';
 import { QuoteStepScreen } from '@/components/quote-step-screen';
 import { Readout, ReadoutText } from '@/components/readout';
 import { StepFooter } from '@/components/step-footer';
 import { ThemedText } from '@/components/themed-text';
-import { CURRENCY_CODE, formatAmount } from '@/constants/quote';
+import { formatMoney, moneyLabel } from '@/constants/quote';
 import { type MaterialLineItem } from '@/constants/materials-mock';
 import { Spacing } from '@/constants/theme';
 import {
@@ -20,25 +19,23 @@ import {
   getSelectedPackage,
   useQuoteDraft,
 } from '@/context/quote-draft';
+import { useLargeText } from '@/hooks/use-large-text';
 import { useSaveQuote } from '@/hooks/use-save-quote';
 import { useEditQuote } from '@/hooks/use-update-quote';
-import { useTheme } from '@/hooks/use-theme';
 import { buildQuotePayload } from '@/lib/quote-payload';
 
-// Step 5 — Quote summary. A receipt-style breakdown of everything the user
-// entered: a job recap, the chosen material package's line items, the labour
-// line, and a headline grand total. Read-only — no buy links here, just the
-// numbers. Done persists the quote to Directus (as a draft unless "Mark as
-// final" is on), then clears the local draft and returns home.
+// Step 5 — Quote summary. The grand total first and biggest, then a plain
+// breakdown of everything the user entered: the chosen material package's
+// line items and the labour line, each section with its subtotal. Read-only —
+// no buy links here, just the numbers. Done persists the quote to Directus (as
+// a draft unless "Mark as final" is on), then clears the local draft and
+// returns home.
 //
-// The breakdown is a printed receipt: one vented panel, grooves between its
-// sections, every figure bare and in mono, and the grand total lit on a readout
-// screen at the bottom. The currency is declared once, in the receipt header,
-// so no line repeats a "$".
+// Grouping is by section headings and hairlines on the page — no cards. Every
+// amount carries its "$" and tabular digits, and is spoken in words.
 export default function SummaryScreen() {
   const router = useRouter();
   const { draft, updateDraft, reset, editingId } = useQuoteDraft();
-  const theme = useTheme();
   const saveQuote = useSaveQuote();
   const editQuote = useEditQuote();
   // Editing an existing quote patches it in place; otherwise this creates one.
@@ -50,9 +47,11 @@ export default function SummaryScreen() {
   const materialsTotal = getMaterialsTotal(draft);
   const labourTotal = getLabourTotal(draft);
   const total = getQuoteTotal(draft);
+  const final = draft.status === 'final';
 
   const days = parseInt(draft.labourDays || '0', 10) || 0;
   const rate = parseFloat(draft.labourDayRate);
+  const dayWord = days === 1 ? 'day' : 'days';
 
   // Clear the draft and unwind the whole modal flow back to the home tab.
   function leave() {
@@ -91,8 +90,7 @@ export default function SummaryScreen() {
     }
   }
 
-  // Job recap as a single metadata line — the step header already names the
-  // room, so a separate recap card would just restate it.
+  // Job recap as a single metadata line under the total.
   const recap = [draft.jobType, area !== null ? `${area.toLocaleString()} ${draft.unit}²` : null]
     .filter(Boolean)
     .join(' · ');
@@ -103,14 +101,26 @@ export default function SummaryScreen() {
       overline={draft.jobType ?? 'New quote'}
       title="Your quote"
       description="A rough estimate based on what you entered."
+      // No Back button: the wizard's navigation bar provides one.
       footer={
         <StepFooter
           primaryLabel={isEditing ? 'Save changes' : 'Done'}
           primaryLoading={saving}
           onPrimary={finish}
-          onBack={() => router.back()}
         />
       }>
+      {/* The grand total — the largest text on the screen (40pt, above the
+          28pt title), never shrunk to fit; at large sizes it wraps. */}
+      <Readout>
+        <ReadoutText variant="label">Estimate</ReadoutText>
+        <ReadoutText variant="figure" accessibilityLabel={`Estimate, ${moneyLabel(total)}`}>
+          {formatMoney(total)}
+        </ReadoutText>
+        {recap ? <ReadoutText>{recap}</ReadoutText> : null}
+        {/* Status in words. Drafts get the orange badge; final quotes need none. */}
+        {!final && <Badge label="Draft" tone="accent" />}
+      </Readout>
+
       {/* Optional label for the quote. Left blank, the lists fall back to the
           room type — so this never blocks finishing, and it can equally be set
           later by tapping the quote in Home or the Quotes tab. */}
@@ -123,71 +133,56 @@ export default function SummaryScreen() {
         maxLength={120}
       />
 
-      <Panel vents style={styles.breakdown}>
-        {/* Currency is declared here, once, for every figure below. */}
-        <View style={styles.breakdownHeader}>
-          <ThemedText type="label">{recap || 'Breakdown'}</ThemedText>
-          <ThemedText type="label">{CURRENCY_CODE}</ThemedText>
-        </View>
+      {/* Materials — the chosen package's itemized lines + subtotal. */}
+      <Section title="Materials" separated>
+        {pkg ? (
+          [
+            ...pkg.items.map((item) => <SummaryLine key={item.name} item={item} />),
+            <AmountRow
+              key="subtotal"
+              label={`${pkg.title} package total`}
+              amount={materialsTotal}
+              strong
+            />,
+          ]
+        ) : (
+          <ThemedText type="body" themeColor="muted">
+            No materials selected.
+          </ThemedText>
+        )}
+      </Section>
 
-        <Divider />
+      {/* Labour — a single days × rate line. */}
+      <Section title="Labour">
+        {labourTotal > 0 ? (
+          <AmountRow
+            label={`${days} ${dayWord} × ${formatMoney(rate)} / day`}
+            spokenLabel={`${days} ${dayWord} at ${moneyLabel(rate)} a day`}
+            amount={labourTotal}
+            strong
+          />
+        ) : (
+          <ThemedText type="body" themeColor="muted">
+            No labour added.
+          </ThemedText>
+        )}
+      </Section>
 
-        {/* Materials — the chosen package's itemized lines + subtotal. */}
-        <Section title="Materials" subtotal={materialsTotal}>
-          {pkg ? (
-            <View style={styles.lines}>
-              <ThemedText type="caption">{pkg.title} package</ThemedText>
-              {pkg.items.map((item) => (
-                <SummaryLine key={item.name} item={item} />
-              ))}
-            </View>
-          ) : (
-            <ThemedText type="caption">No materials selected.</ThemedText>
-          )}
-        </Section>
-
-        <Divider />
-
-        {/* Labour — a single days × rate line. */}
-        <Section title="Labour" subtotal={labourTotal}>
-          {labourTotal > 0 ? (
-            <ThemedText type="caption" tabular>
-              {days} {days === 1 ? 'day' : 'days'} × {formatAmount(rate)} / day
-            </ThemedText>
-          ) : (
-            <ThemedText type="caption">No labour added.</ThemedText>
-          )}
-        </Section>
-
-        <Divider />
-
-        {/* Grand total, lit on the receipt's readout. Bare figure — the USD
-            in the receipt header covers it. */}
-        <Readout minHeight={96}>
-          <ReadoutText variant="label">Estimate · {CURRENCY_CODE}</ReadoutText>
-          <ReadoutText variant="figure" numberOfLines={1} adjustsFontSizeToFit>
-            {formatAmount(total)}
-          </ReadoutText>
-        </Readout>
-      </Panel>
-
-      {/* Save-as toggle — quotes stay drafts unless the user calls this one done.
-          A status LED states what will be saved (amber draft / green final), in
-          words as well as light. The switch is an interactive toggle, so it
-          takes the accent when on. */}
+      {/* Save-as toggle — quotes stay drafts unless the user calls this one
+          done. System track colours: the switch isn't an accent element. */}
       <View style={styles.finalRow}>
         <View style={styles.finalLabel}>
-          <ThemedText type="bodyBold">Mark as final</ThemedText>
-          <Led
-            tone={draft.status === 'final' ? 'success' : 'warning'}
-            label={draft.status === 'final' ? 'Saves as final' : 'Saves as draft'}
-          />
+          <ThemedText type="body">Mark as final</ThemedText>
+          <ThemedText type="caption" themeColor="muted">
+            {final ? 'Saves as a final quote.' : 'Saves as a draft you can finish later.'}
+          </ThemedText>
         </View>
         <Switch
-          value={draft.status === 'final'}
-          onValueChange={(final) => updateDraft({ status: final ? 'final' : 'draft' })}
-          trackColor={{ true: theme.accent, false: theme.recessed }}
-          ios_backgroundColor={theme.recessed}
+          value={final}
+          onValueChange={(on) => updateDraft({ status: on ? 'final' : 'draft' })}
+          accessibilityLabel="Mark as final"
+          accessibilityHint={final ? 'Saves as a final quote' : 'Saves as a draft'}
+          accessibilityState={{ checked: final }}
         />
       </View>
 
@@ -198,42 +193,49 @@ export default function SummaryScreen() {
   );
 }
 
-// A titled block with a right-aligned subtotal in the header, then its body.
-function Section({
-  title,
-  subtotal,
-  children,
+// A label | amount line. Side by side normally; at large text sizes the
+// amount drops under the label so neither is squeezed. Read by VoiceOver as
+// one element, with the amount in words.
+function AmountRow({
+  label,
+  detail,
+  spokenLabel,
+  amount,
+  strong,
 }: {
-  title: string;
-  subtotal: number;
-  children: React.ReactNode;
+  label: string;
+  /** Secondary line under the label (e.g. a quantity). */
+  detail?: string;
+  /** Spoken form of `label` when the visible one has symbols in it. */
+  spokenLabel?: string;
+  amount: number;
+  /** Subtotals are semibold. */
+  strong?: boolean;
 }) {
+  const stacked = useLargeText();
+  const type = strong ? 'bodyBold' : 'body';
+
   return (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <ThemedText type="label">{title}</ThemedText>
-        <ThemedText type="bodyBold" tabular>
-          {formatAmount(subtotal)}
-        </ThemedText>
+    <View
+      accessible
+      accessibilityLabel={[spokenLabel ?? label, detail, moneyLabel(amount)]
+        .filter(Boolean)
+        .join(', ')}
+      style={[styles.line, stacked && styles.lineStacked]}>
+      <View style={styles.lineName}>
+        <ThemedText type={type}>{label}</ThemedText>
+        {detail ? <ThemedText type="caption">{detail}</ThemedText> : null}
       </View>
-      {children}
+      <ThemedText type={type} tabular>
+        {formatMoney(amount)}
+      </ThemedText>
     </View>
   );
 }
 
-// One read-only material line: name + quantity on the left, price on the right.
+// One read-only material line: name + quantity, then its price.
 function SummaryLine({ item }: { item: MaterialLineItem }) {
-  return (
-    <View style={styles.line}>
-      <View style={styles.lineName}>
-        <ThemedText type="body">{item.name}</ThemedText>
-        <ThemedText type="label">{item.quantity}</ThemedText>
-      </View>
-      <ThemedText type="body" tabular>
-        {formatAmount(item.price)}
-      </ThemedText>
-    </View>
-  );
+  return <AmountRow label={item.name} detail={item.quantity} amount={item.price} />;
 }
 
 function formatDate(iso: string): string {
@@ -241,37 +243,18 @@ function formatDate(iso: string): string {
 }
 
 const styles = StyleSheet.create({
-  breakdown: {
-    gap: Spacing.three,
-    // Clear the vent slots in the top-right corner.
-    paddingTop: Spacing.five + Spacing.two,
-  },
-  breakdownHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  section: {
-    gap: Spacing.two,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: Spacing.three,
-  },
-  lines: {
-    gap: Spacing.three,
-  },
   line: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     gap: Spacing.three,
   },
+  lineStacked: {
+    flexDirection: 'column',
+    gap: Spacing.one,
+  },
   lineName: {
-    flex: 1,
+    flexShrink: 1,
     gap: Spacing.one,
   },
   finalRow: {
@@ -281,7 +264,7 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   finalLabel: {
-    gap: Spacing.two,
+    gap: Spacing.one,
     flex: 1,
   },
   disclaimer: {
