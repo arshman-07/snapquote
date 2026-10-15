@@ -1,12 +1,16 @@
 import { useRouter } from 'expo-router';
 import { Fragment, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
+import { Button } from '@/components/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/data-state';
 import { Divider } from '@/components/divider';
+import { Badge } from '@/components/led';
 import { Section } from '@/components/panel';
 import { QuoteActionsDialog } from '@/components/quote-actions-dialog';
 import { QuoteRow, quoteLabel } from '@/components/quote-row';
+import { ThemedText } from '@/components/themed-text';
+import { Spacing } from '@/constants/theme';
 import { type RecentQuote } from '@/hooks/use-recent-quotes';
 import { useDeleteQuote } from '@/hooks/use-delete-quote';
 import { useUpdateQuote } from '@/hooks/use-update-quote';
@@ -107,7 +111,8 @@ export function QuoteList({ quotes }: { quotes: RecentQuote[] }) {
 /**
  * A saved-quotes list as a page section, with every non-happy state handled
  * in one place so Home and the Quotes tab can't drift apart: a labelled
- * spinner, an error with Retry (worded for being offline when the request
+ * spinner, cached rows kept visible (with an inline notice) when a refresh
+ * fails, a full error with Retry when nothing is cached (worded for being offline when the request
  * never reached the server), and an empty state with a way forward.
  *
  * No mock fallback anywhere: fake history with fake totals would mislead, so
@@ -144,8 +149,18 @@ export function QuoteListPanel({
 }) {
   return (
     <Section title={title}>
+      {/* Rows win over the error: a failed refresh keeps the quotes already
+          loaded on screen, with a small notice above them. The full error
+          state only shows when there is nothing cached to fall back on. */}
       {isLoading ? (
         <LoadingState label={loadingLabel} />
+      ) : quotes.length > 0 ? (
+        <>
+          {isError && (
+            <RefreshFailed offline={isNetworkError(error)} onRetry={onRetry} retrying={retrying} />
+          )}
+          <QuoteList quotes={quotes} />
+        </>
       ) : isError ? (
         <ErrorState
           title={errorTitle}
@@ -153,8 +168,6 @@ export function QuoteListPanel({
           onRetry={onRetry}
           retrying={retrying}
         />
-      ) : quotes.length > 0 ? (
-        <QuoteList quotes={quotes} />
       ) : (
         <EmptyState
           title="No quotes yet"
@@ -166,3 +179,46 @@ export function QuoteListPanel({
     </Section>
   );
 }
+
+// The inline notice for a refresh that failed while older rows are still on
+// screen: says the list may be out of date (and why, when offline), with Retry.
+// Announced politely so VoiceOver users hear it without losing their place.
+function RefreshFailed({
+  offline,
+  onRetry,
+  retrying,
+}: {
+  offline: boolean;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  return (
+    <View style={styles.notice}>
+      {offline && <Badge label="Offline" />}
+      <ThemedText
+        type="caption"
+        accessibilityLiveRegion="polite"
+        accessibilityRole="alert"
+        style={styles.noticeText}>
+        {offline
+          ? "Can't reach the server, so this list may be out of date."
+          : "Couldn't refresh, so this list may be out of date."}
+      </ThemedText>
+      <Button variant="plain" label="Retry" onPress={onRetry} loading={retrying} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  notice: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  noticeText: {
+    flexShrink: 1,
+    flexGrow: 1,
+    flexBasis: 160,
+  },
+});
