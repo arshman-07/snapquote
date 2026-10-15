@@ -60,7 +60,11 @@ export default function LoginScreen() {
     // back rather than a stuck disabled button.
     try {
       const restored = await retryRestore();
-      if (!restored) setRetryFailed(true);
+      if (!restored) {
+        setRetryFailed(true);
+        // The visible line has no live region on iOS, so say it explicitly.
+        announce("Still can't reach the server.");
+      }
     } finally {
       setRetrying(false);
     }

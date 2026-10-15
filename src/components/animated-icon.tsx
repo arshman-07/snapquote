@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Dimensions, StyleSheet, View } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -55,6 +55,16 @@ export function AnimatedSplashOverlay() {
         }),
     [],
   );
+
+  // Guard against the exit animation never starting at all (then its callback
+  // never fires): once the restore is done, hide anyway after twice the
+  // animation's length. This bounds the animation, not the restore — the
+  // overlay still waits as long as 'restoring' lasts.
+  useEffect(() => {
+    if (status === 'restoring') return;
+    const timer = setTimeout(() => setVisible(false), DURATION * 2);
+    return () => clearTimeout(timer);
+  }, [status]);
 
   if (!visible) return null;
 

@@ -52,6 +52,9 @@ export function SegmentedControl<T extends string>({
             onPress={() => onChange(option.value)}
             accessibilityRole="radio"
             accessibilityLabel={option.accessibilityLabel ?? option.label}
+            // iOS doesn't speak the group's own label (the container isn't an
+            // accessible element), so each segment names the question it answers.
+            accessibilityHint={accessibilityLabel}
             accessibilityState={{ selected, checked: selected }}
             style={({ pressed }) => [
               styles.segment,

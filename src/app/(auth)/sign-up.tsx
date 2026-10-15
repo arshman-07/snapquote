@@ -65,7 +65,7 @@ export default function SignUpScreen() {
   const passwordRef = useRef<TextInput>(null);
   const confirmRef = useRef<TextInput>(null);
 
-  const { control, handleSubmit } = useForm<RegisterForm>({
+  const { control, handleSubmit, trigger, formState } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
     mode: 'onChange',
     defaultValues: {
@@ -159,7 +159,13 @@ export default function SignUpScreen() {
             <SegmentedControl
               options={USER_TYPE_OPTIONS}
               value={field.value}
-              onChange={field.onChange}
+              onChange={(type) => {
+                field.onChange(type);
+                // After a failed submit, the name fields that just appeared
+                // already carry errors; re-check them so their wording matches
+                // the type picked ("company owner's name" vs "your name").
+                if (formState.isSubmitted) void trigger(['fullName', 'companyName']);
+              }}
               accessibilityLabel="Account type"
             />
             {fieldState.error && (
