@@ -22,6 +22,59 @@ refine or add to the estimate.
 > action. Continue stays enabled since the photo is skippable. Layout telegraphs the eventual
 > capture UX so Phase 3 can swap in `expo-image-picker` without changing it.
 
+## Phase 3 plan (drafted 2026-10-14, NOT yet approved)
+
+The server side is already built (estimate-requests extension, section 2): `guards.js` checks
+photo ownership, type and size on each request, and `photos.js` resizes them and sends them
+to the AI. **Nothing can upload a photo yet,** so the feature isn't live. The frontend has
+two halves:
+
+| Half | What it includes | Size |
+|---|---|---|
+| **P1: capture and upload** | Real camera/library on the Photo step, up to 3 photos, resized and uploaded to Directus, file ids kept in the draft. | Small to medium |
+| **P2: estimates use them** | Materials step wired to `estimate_requests`: send with the photo ids, poll, progressive tier cards, photo notes, error state. | The full estimate frontend section |
+
+P2 needs section 2 deployed (`tasks/phase3-section2-deploy.md`) before it can be tested on the phone.
+
+### P1 detail
+
+1. **Directus permissions (maintainer, in the admin).** App User on `directus_files`:
+   - **Create:** field-limited to what an upload needs.
+   - **Read:** only `uploaded_by = $CURRENT_USER`.
+   - **Delete:** only `uploaded_by = $CURRENT_USER`, so removing a photo cleans up the file.
+   - Nothing for Public.
+2. **Packages:** `expo-image-picker` (camera and library, works in Expo Go) and
+   `expo-image-manipulator` (resizing), installed with `npx expo install` and checked against
+   the SDK 57 docs. Camera and photo-library permission wording goes in `app.json`.
+3. **Draft shape:** replace `photoAdded: boolean` with `photos: DraftPhoto[]`
+   (`{ localUri, fileId, status: 'uploading' | 'uploaded' | 'failed' }`). Only
+   `quote-payload.ts` references `photoAdded` today.
+4. **Photo step:**
+   - "Take photo" opens the camera; "Library" opens the picker, multi-select up to 3.
+   - Up to 3 real thumbnails, each with a status light (amber uploading, green done,
+     red + Retry) and Remove, which also deletes the uploaded file.
+   - Each photo is resized to ≤ 1600 px JPEG on the phone first, a few hundred KB instead of
+     several MB. This also converts HEIC.
+   - The upload starts in the background as soon as a photo is picked, so Continue is never
+     blocked. Photos stay optional.
+   - Permission denied → a short message with a link to Settings.
+5. **Upload helper:** `src/lib/upload-photo.ts` uses the SDK's `uploadFiles` with React
+   Native `FormData`, signed in as the user, into a `quote-photos` folder.
+6. **Left for later:** showing photos when a saved quote is reopened (needs P2's estimate
+   link), and cleaning up photos from abandoned drafts.
+7. **Checks:**
+   - lint and `tsc` stay clean.
+   - The maintainer tests on the phone: camera, multi-pick from the library, a 4th photo
+     refused, remove, airplane mode → Retry, permission denied.
+   - Confirm `uploaded_by` is set on the file in Directus.
+
+### Decisions pending (the maintainer decides 2026-10-15)
+
+1. **Scope:** deploy section 2 + P1 (recommended), or P1 + P2 together.
+2. **Upload timing:** on pick (recommended) or on "Get estimate".
+3. **Who builds it:** directly (recommended; it's one connected change across about 5 files)
+   or subagents with review.
+
 ## Later
 
 - [ ] `expo-image-picker` (+ `expo-camera` for live capture).
