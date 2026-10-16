@@ -2,7 +2,8 @@
 
 > Branch `ui-rebuild`, off `main` at `fdc1a00`. One commit per phase.
 > **Phase 0 (audit) — done 2026-10-15.** Decisions recorded in §10.
-> **Phase 1 (tokens, primitives, contrast script) — built 2026-10-15; waiting on the phone check.** See §11.
+> **Phase 1 (tokens, primitives, contrast script) — done 2026-10-15, device-verified by the maintainer.** See §11.
+> **Phases 2–4 (screens) — merged 2026-10-15, shims deleted, docs updated. Waiting on the phone check (§12).**
 
 Replaces the Industrial Skeuomorphism look (keys, screws, vents, LEDs, backlit readouts,
 neumorphic shadows, Inter + JetBrains Mono) with a native-feeling iPhone UI.
@@ -491,6 +492,20 @@ Also:
 
 ### Follow-ups
 
+- **Cancel placement (deviation from §5, accepted by the lead).** §5 said Cancel goes on the
+  leading side. On steps 2–5 the native Back takes the leading slot, so Cancel sits trailing
+  there; on step 1 it is leading. Revisit if the maintainer prefers otherwise.
+- **Android hardware back isn't blocked** by the swipe-down guard (`gestureEnabled` is iOS
+  only). iOS is the target; revisit if Android ships.
+- **Edit-mode baseline follows refetches.** The "unsaved changes" baseline is derived from the
+  latest fetched quote, so a background refetch mid-edit re-bases it. Low risk (the editor
+  query has `staleTime: 0` but only refetches on mount/focus); freeze it at hydration if it
+  ever matters.
+- **Web shows the tab stacks' headers under the top bar** (title appears twice; Sign out lives
+  in the stack header). Not broken; web is secondary and wasn't polished.
+- **Android tab icons** are the bundled PNGs (no SF Symbols); the Quotes one is still the
+  starter compass.
+
 - **Splash hold on a slow network (from decision 3).** The overlay now waits for the session
   restore, and the restore has no timeout by decision. On a slow or hanging connection
   (server reachable but not answering), the user sees the splash for as long as
@@ -535,3 +550,125 @@ Also:
   - `isNetworkError()` (`lib/query-state.ts`);
   - `LoadingState` / `EmptyState` / `ErrorState` (`components/data-state.tsx`);
   - `useReduceMotion()`, `useLargeText()`.
+
+---
+
+## 12. Phases 2–4 — what landed, and the phone checklist
+
+**Merge log on `ui-rebuild`** (each merge followed by `tsc`, lint + contrast, an iOS/Android/web
+export, and a fresh reviewer that didn't write the code; review findings fixed in their own commit):
+
+| Phase | Branch / merge | Visual commit | Behaviour-fix commits | Review fixes |
+|---|---|---|---|---|
+| 2 Summary, Home, Quotes | `ui-summary-home` → `e0a7104` | `4e78b66` | `968b4e3` keep loaded quotes on refresh failure | `d04a31d` |
+| 3 Wizard | `ui-wizard` → `4985cd8` | `93b8e5c` | `b06a61a` pinned footer · `1f5d304` swipe-down block · `cb38766` empty room types · `6831636` enabled Continue · `a84e499` brief keeps line breaks | `12366bf` |
+| 4 Auth + splash | `ui-auth` → `ec53df2` | `728fd94` | `787279b` splash hold · `1be5fe6` enabled submit · `54a5b89` splash never stuck | `e656988` |
+| Cleanup | — | `a8c6d31` shims deleted + `scripts/check-removed.mjs` | | |
+
+**Re-testing 401 → login after the "keep loaded quotes" fix.** The fix only changes which
+branch the list renders; the global handler (`QueryCache.onError` in `src/lib/query.ts`) fires on
+every failed query regardless. To check: sign in, let Home load, then end the session server-side
+(delete your row in Directus → Settings → Sessions, or change your password, or wait out the
+access token) and pull to refresh. Expected: you land on Sign in, and in dev the Metro log shows
+`[auth] session expired mid-session → signing out`. With Airplane mode instead, the quotes stay
+on screen with an "Offline" notice and Retry above them.
+
+### Phone checklist (nothing here has been verified on a device)
+
+Settings used below — **Largest text:** Settings → Accessibility → Display & Text Size → Larger
+Text → Larger Accessibility Sizes on, slider to max. **Dark mode:** Settings → Display &
+Brightness → Dark. **Reduce Motion:** Settings → Accessibility → Motion → Reduce Motion.
+**VoiceOver:** Settings → Accessibility → VoiceOver (triple-click the side button if you set the
+shortcut).
+
+**Launch / splash**
+- Normal launch, signed in and signed out, light and dark: the plain page colour fades into the
+  app with no blank flash and no colour jump from the native splash.
+- Slow restore (Tailscale off with a saved session, then cold launch): plain page colour stays
+  until the restore finishes, then the login screen with the Offline notice. No timeout by
+  design.
+- Reduce Motion on: no zoom; the overlay simply disappears.
+
+**Login**
+- Tap Sign in with empty fields: Email shows its error, gets focus, and VoiceOver says "Enter a
+  valid email address."
+- Email → Next → Password → Go signs in. A wrong password shows red text and is announced.
+- Offline notice (saved session, server unreachable): neutral "Offline" badge, Try again shows a
+  spinner and "Trying…"; after a failure "Still can't reach the server." is shown and announced.
+- Largest text: nothing clips; the "Don't have an account yet? Sign up" link wraps and stays
+  tappable. VoiceOver reads it as one link with the question.
+
+**Sign-up**
+- Tap Create account with nothing filled: the account-type error shows under the control and is
+  announced. Pick Contractor and fill only email and password, tap again: focus lands on Company
+  name, and the name error's wording matches "company owner's name".
+- Next chain: Company → Name → Email → Password → Confirm → Go.
+- Largest text: Contractor / Homeowner stack vertically. VoiceOver: "Contractor, radio button,
+  Account type".
+
+**Home**
+- Large title "SnapQuote" collapses when you scroll; Sign out sits on the right of the bar.
+- The latest total is the biggest text; VoiceOver reads "Latest quote, N dollars".
+- Rows: name, details, `$` total, Draft badge for drafts. VoiceOver reads name, total in dollars,
+  date and "Draft"/"Final", with "Delete" available on swipe up/down.
+- Swipe a row left → Delete → the alert names the quote; Cancel closes the row. Starting a
+  vertical drag on a row still scrolls and pull-to-refresh still works. Repeat with Reduce Motion.
+- Airplane mode + pull to refresh: rows stay, "Offline" notice + Retry above them.
+- Largest text: rows stack (name, details, total) instead of truncating. Dark mode: tab bar,
+  header and badges readable.
+
+**Quotes tab**
+- Large title "Quotes" collapses; no doubled gap under the last row; the doc.text tab icon shows
+  and the selected tab is ink, not blue or orange.
+- Empty account: "No quotes yet" with a Start a new quote button.
+
+**Quote actions sheet** (tap a row)
+- Slides up (fades under Reduce Motion); title is the quote's name; tapping the backdrop closes
+  it. VoiceOver: focus stays inside the sheet, and the two-finger "Z" scrub closes it.
+- Rename with the keyboard up: Save, Edit full quote and Delete quote… stay reachable.
+- Largest text: Cancel and Save stack.
+
+**Wizard — all steps**
+- Header: "New quote" (or "Edit quote"); Cancel on the left on step 1, on the right on steps 2–5
+  beside the back chevron. Footer stays pinned while scrolling. "Step N of 5" + orange bar; with
+  Reduce Motion the bar jumps.
+- Type something, then swipe the sheet down: blocked; Cancel → Discard closes it. With nothing
+  typed, swipe down closes it.
+- Edit a saved quote and back straight out: no prompt. Change one field: swipe is blocked and
+  Cancel asks first.
+- Edit a quote with the server unreachable: "Couldn't open this quote" with Retry and Close.
+
+**Dimensions**
+- Tap Continue with nothing filled: "Pick a job type." under the room pills, announced, and
+  VoiceOver focus moves to the Room heading. Pick a room and tap again: Length is focused and its
+  error announced.
+- Length → Next → Width → Next → Height → Done on the bar above the number pad; each field
+  scrolls clear of the keyboard (the scroll offset was re-tuned — say if it lands too high/low).
+- ft/m segmented control: VoiceOver says "feet"/"metres". Floor area reads "Floor area, N square
+  feet". Largest text: the segments stack.
+
+**Photo**
+- Dashed placeholder is tappable; "Photo added" neutral badge; Take photo / Choose from library
+  stacked.
+
+**Materials**
+- The brief accepts line breaks (return adds a new line); ZIP shows Done.
+- Get options shows a spinner; VoiceOver announces when the three options are ready.
+- Selecting a package: 2pt ink border, check icon, "Selected" — no orange. VoiceOver: "Standard,
+  N dollars…, radio button, checked". Before picking, VoiceOver hears the reason with the dimmed
+  Continue ("Pick a package to continue.").
+- Buy at … link: easy to tap, VoiceOver hint "Opens in browser".
+- Largest text: line items and the package header stack (price under the title).
+
+**Labour**
+- VoiceOver on the day counter: swipe up/down changes the days ("3 days"); it never goes below 0.
+- Rate pills read "300 dollars per day". Server unreachable: default rates + note + Retry.
+- The labour total is a large figure read in dollars.
+
+**Summary**
+- The total is the largest text; VoiceOver reads "Estimate, N dollars" once. Draft shows a
+  neutral badge (the progress bar is this step's only orange).
+- "Mark as final" switch reads "Mark as final, switch, off/on" and uses the system colours.
+- Done shows a spinner and keeps its label while saving; the header back chevron returns to
+  Labour.
+- Largest text: amount rows stack. Dark mode throughout.

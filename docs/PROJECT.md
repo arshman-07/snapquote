@@ -39,6 +39,20 @@ Two audiences, one flow, tailored by a **contractor / homeowner choice at sign-u
 - **Frontend:** Expo / React Native + Expo Router (this repo). See [FRONTEND.md](./FRONTEND.md).
 - The frontend talks to Directus only — it never calls the AI model directly.
 
+## UI and design system
+
+- **Native iOS, following Apple's Human Interface Guidelines** (rebuilt 2026-10-15, replacing
+  the earlier "Industrial Skeuomorphism" look). System font, standard navigation bars with
+  large titles, sheets and swipe actions, native tabs, grouping by spacing and hairlines.
+- **Light and dark**, following the phone's appearance setting. Primary buttons are ink;
+  orange is reserved for the progress bar and the Draft badge.
+- **Accessibility is a requirement, not a polish item:** ≥44pt touch targets, VoiceOver labels
+  (money read as "4,820 dollars"), layouts that reflow at the largest Larger Text size, Reduce
+  Motion respected, and every data screen handles loading, empty, error (with Retry) and
+  offline. WCAG contrast of every colour pair is checked automatically by `npm run lint`.
+- Details: [FRONTEND.md](./FRONTEND.md) "Design system"; the rebuild's audit, decisions and
+  phone checklist: [tasks/ui-rebuild.md](./tasks/ui-rebuild.md).
+
 ## Phasing
 
 - **Phase 1 (current): Frontend shell with placeholders.** Build all screens with
@@ -61,6 +75,7 @@ Two audiences, one flow, tailored by a **contractor / homeowner choice at sign-u
   - [tasks/labour-rates.md](./tasks/labour-rates.md)
   - [tasks/photo-estimation.md](./tasks/photo-estimation.md)
   - [tasks/quote-generation.md](./tasks/quote-generation.md)
+  - [tasks/ui-rebuild.md](./tasks/ui-rebuild.md) — the 2026-10-15 native iOS UI rebuild
 
 ## Status
 
@@ -88,6 +103,9 @@ Two audiences, one flow, tailored by a **contractor / homeowner choice at sign-u
   Quote editing, deletion and the flow-exit ✕ were **device-verified 2026-09-18**. The emptied v12 service on `:8055`
   is **staying up by decision (2026-08-16)**, so SECURITY.md §0 stays open rather than
   blocking the phase.
+- [x] **UI rebuild to native iOS (HIG)** — 2026-10-15, presentation only, on branch
+  `ui-rebuild` (not yet merged to `main`). Phase 1 device-verified; the screen phases await the
+  maintainer's phone check ([tasks/ui-rebuild.md](./tasks/ui-rebuild.md) §12)
 - [ ] Deferred: **branding pass** — app icon, splash, favicon, tab icon and `app.json`
   `slug`/`scheme` are all still Expo starter defaults
 - [ ] Phase 3: AI estimation

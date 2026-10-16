@@ -9,8 +9,8 @@
 - **Styling:** Theme tokens (`src/constants/theme.ts`) + `ThemedText` / `ThemedView` primitives,
   with `StyleSheet.create` per screen. **No NativeWind, no Tailwind, no UI kit** — see the
   2026-07-27 decision below, which closes that long-standing ambiguity.
-- **Typeface:** Inter + JetBrains Mono via `@expo-google-fonts` (2026-09-18) — see the
-  Industrial Skeuomorphism design system below.
+- **Typeface:** the iOS system font (SF), no custom fonts (2026-10-15 UI rebuild). Figures use
+  `fontVariant: ['tabular-nums']`. See the design system below.
 - **Language:** TypeScript (`@/*` → `src/*`)
 
 ### Planned for later phases (NOT installed in Phase 1)
@@ -50,8 +50,15 @@
   (dimensions, photo flag, selected material IDs, labour). Steps read/write it via `useQuoteDraft()`
   — no param threading, no global store (respects the Phase-1 "no zustand yet" rule). Derived
   values (area, materials/labour/total) are exported helpers alongside it.
-- **Shared UI:** `quote-step-screen` (chrome), `step-progress` (the "Step N of 5" bar), `step-footer`
-  (Back / primary action). Sample data + USD (`$`) formatting live in `src/constants/quote.ts`.
+- **Shared UI:** `quote-step-screen` (step frame: progress, heading, scroll body, **pinned
+  footer**), `step-progress` ("Step N of 5 · Name" + thin orange bar), `step-footer` (the ink
+  primary action; stacks at large text). Each step has a **native navigation bar** ("New quote"
+  / "Edit quote", native Back on steps 2–5, **Cancel** that runs the discard confirm — leading
+  on step 1, trailing after it). Sample data + USD (`$`) formatting live in `src/constants/quote.ts`.
+- **Unsaved changes:** swipe-down on the wizard modal is blocked while the draft is dirty
+  (`navigation.setOptions({ gestureEnabled })` in `(quote)/_layout.tsx`). In edit mode "dirty"
+  is measured against the hydrated quote (`components/quote-baseline.tsx`), and Cancel uses
+  the same test.
 - **Keyboard:** `quote-step-screen` provides `KeyboardRevealContext`
   (`src/components/keyboard-reveal.tsx`) — any `DataInput` on a step scrolls itself clear of the
   keyboard when focused. Chain fields with `ref` + `onNext` (Dimensions: Length → Width →
@@ -61,108 +68,114 @@
 
 - Tabs (**Home** + **Quotes**) live under the `(tabs)` group; a root `Stack` hosts both the
   tabs and the `(quote)` flow so the wizard can present over them. URLs: `/` and `/quotes`.
+- **Each tab has its own native Stack** (`(tabs)/(home)/` and `(tabs)/(quotes)/`, 2026-10-15)
+  so it gets an iOS navigation bar with a **large title** (`headerLargeTitleEnabled`; the title
+  collapses on scroll because each screen's ScrollView sets
+  `contentInsetAdjustmentBehavior="automatic"`). Tab triggers are named `(home)` / `(quotes)`.
+  Tab icons are SF Symbols on iOS (`house`, `doc.text`); Android keeps the bundled PNGs.
   (Auth: the root Stack now gates `(tabs)`/`(quote)` behind a session — see the auth task doc.)
-- The starter **Explore** tab was replaced by a real **Quotes** tab (2026-07-13). Native tab icon
-  still reuses the old `explore.png` compass as a placeholder — a list/document icon is TODO.
+- The starter **Explore** tab was replaced by a real **Quotes** tab (2026-07-13). On iOS its icon
+  is the `doc.text` SF Symbol (2026-10-15); Android still uses the starter `explore.png` compass.
 - Web tab bar rebranded (2026-07-13): "Expo Starter" → **"SnapQuote"** (accent blue), and the
   Expo "Docs" external link removed. Remaining starter branding TODO: `app.json` `name`/`slug` are
   still `"mobile"` (affects the browser tab title + native app label — cross-platform, left for a
   dedicated branding pass), plus the app icon / splash / favicon assets.
 
-## Design system — Industrial Skeuomorphism (2026-09-18)
+## Design system — native iOS (2026-10-15)
 
-Direction: **the app is a physical device.** A matte plastic chassis (the page), panels bolted
-onto it, keys that depress, data slots recessed into the surface, LEDs for status. Replaces the
-2026-07-27 "native-iOS, no shadows" system. Tokens live in `src/constants/theme.ts`.
+Direction: **a native-feeling iPhone app following Apple's Human Interface Guidelines.** System
+font, semantic text sizes, standard navigation bars and sheets, grouping by spacing and hairline
+dividers, no decorative shadows. It replaced the Industrial Skeuomorphism system (2026-09-18) in
+the UI rebuild — audit, decisions and phase log in [tasks/ui-rebuild.md](./tasks/ui-rebuild.md).
+Tokens live in `src/constants/theme.ts`; the app follows the system light/dark appearance.
 
-**Migration plan** — one section at a time, each approved and phone-tested before the next:
-
-1. ✅ **Foundation** (tokens, fonts, shared primitives) — 2026-09-18
-2. ✅ **Login + sign-up** — 2026-09-18
-3. ✅ **Home + Quotes tabs, quote rows, actions dialog, native tab bar recolour** — 2026-09-18
-4. ✅ **Quote wizard chrome (pipe progress, close key) + all five steps** — 2026-09-18
-5. ✅ **Splash colours, legacy token removal, final doc pass** — 2026-09-18
-
-Sections 4–5 are static-check verified only — see Verification state.
-
-**Light physics.** One light source, **top-left at 45°**: highlights on top/left edges, shadows
-bottom/right. Every depth effect is a `boxShadow` string (native on the New Architecture):
-
-| Token (`useShadows()`) | Level | Use |
-|---|---|---|
-| `recessed` | −1 | inputs, screens, wells |
-| `pressed` | −1 | a key while held / latched |
-| `card` | +1 | `<Panel>` |
-| `key` | +1 | compact keys (chips, stepper) |
-| `floating` | +2 | the dominant panel, dialogs |
-| `accentKey` / `accentPressed` | +1 / −1 | the red primary key |
-| `dimple` | — | screw heads, vent slots, unlit LEDs |
-
-**Palette** — light is canonical workshop grey; dark is a charcoal panel lit by the same rules.
+**Palette** (`Colors.light` / `Colors.dark`)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `background` | `#E0E5EC` | `#2B3036` | chassis — the page and every panel/key face |
-| `recessed` | `#D1D9E6` | `#23272C` | sunken wells |
-| `ink` | `#2D3436` | `#E0E5EC` | primary text |
-| `body` | `#4A5568` | `#A8B2D1` | secondary text |
-| `muted` | `#566173` | `#939DB0` | labels, placeholders (AA on chassis) |
-| `hairline` / `groove` / `highlight` | | | outlines; the two lips of a `<Divider>` groove |
-| `accent` | `#FF4757` | `#FF4757` | safety orange — primary key, active LED, progress, selection |
-| `onAccent` | `#FFFFFF` | `#FFFFFF` | text on the accent key |
-| `danger` | `#B0302A` | `#FF7A70` | errors — deliberately not the accent red |
-| `success` / `warning` | green / amber | same | LEDs only |
+| `background` | `#FAFAF9` | `#18181B` | the page |
+| `surface` | `#FFFFFF` | `#1F1F23` | text fields, sheets, outlined controls |
+| `ink` | `#1C1917` | `#FAFAF9` | primary text **and the primary button fill** |
+| `body` | `#57534E` | `#D4D4D8` | secondary text |
+| `muted` | `#78716C` | `#A1A1AA` | hints, metadata, placeholders |
+| `hairline` | `#E7E5E4` | `#3F3F46` | dividers only (decorative) |
+| `inputBorder` | `#8F8984` | `#71717A` | control edges (≥3:1) |
+| `accent` | `#EA580C` | `#FB923C` | progress bar, badge outlines |
+| `accentText` | `#C2410C` | `#FB923C` | orange text (Draft badge) |
+| `danger` | `#B91C1C` | `#F87171` | errors, destructive actions |
+| `scrim` | rgba | rgba | sheet backdrop |
 
-**Accent discipline (changed).** The accent *is* now the primary-action colour — the one key to
-press. It stays reserved for interaction and status: never decorative, never body text.
+**Accent discipline.** Orange marks indicators only: the wizard's progress bar and the Draft
+badge. At most one accent element per screen; a repeated badge type counts as one. Primary
+buttons are ink (inverting in dark mode); the tab and navigation tint, focus rings and carets
+are ink; the selected material tier is an ink border + checkmark. On Summary the Draft badge
+is neutral because the progress bar is that step's accent.
 
-**Typography.** Inter (400/600/700/800) for reading, JetBrains Mono (500/700) for data and
-stamped labels, loaded with `useFonts` in the root layout (render is held until they're in).
-Custom fonts are one family per weight, so **never set `fontWeight` next to a `fontFamily`** —
-`ThemedText` translates any `fontWeight` into the right family via `fontFor()`.
+**Contrast is enforced.** `ContrastPairs` in `theme.ts` lists every foreground/background pair
+the UI uses with its WCAG minimum (4.5 text, 3 non-text). `scripts/check-contrast.mjs` checks
+both schemes and fails `npm run lint` on any miss, or on any token that is neither checked nor
+in `DecorativeTokens`. To put text on orange (or any new combination), declare the pair and let
+the script decide. `scripts/check-removed.mjs` (also in lint) fails if a retired component,
+token or font package from the old design is referenced again.
 
-- Scale: `display` 34 · `title` 28 (800, tight, embossed) · `heading` 20 · `body` 17 ·
-  `caption` 13 · `label` 11 (mono, uppercase, tracked) · `button` 15 (uppercase).
-- `tabular` now means **mono**: every monetary value / figure renders in JetBrains Mono.
-- Inputs are mono too (`DataInput`), like a terminal readout.
+**Type.** System font, sizes from the iOS text styles, no fixed line heights (text grows with
+Larger Text instead of clipping): `display` 34 bold · `title` 28 bold · `heading` 20 semibold ·
+`body` 17 · `bodyBold` / `button` / `link` 17 semibold · `label` 15 semibold · `caption` 13.
+`tabular` = `tabular-nums`. Headline figures (`ReadoutText variant="figure"`) are 40pt bold and
+never shrink to fit, so a quote total is the largest text on its screen.
 
-**Shared primitives** (`src/components/`):
+**Shape and space.** `Radius.md` 10 / `lg` 12 on every control; `MinTouchTarget` 44;
+`Spacing` 2…64. The only shadow is `Shadows.sheet`, for the quote actions sheet.
 
-- `Key` (`button.tsx`) — the physical key every pressable is built on. `chassis` / `accent` /
-  `ghost` variants; press = 2pt travel + shadow flip over a sprung 150ms curve (Reanimated CSS
-  transitions) + a light haptic (`lib/haptics.ts`). `latched` holds it down — use for chips,
-  toggles, segments. `PrimaryButton` / `SecondaryButton` / `TextButton` wrap it, same props as before.
-- `Panel` (`panel.tsx`) — bolted module: chassis fill, `card` shadow (`elevated` → `floating`),
-  corner `Screw`s 12pt from each edge (on by default), optional `Vents`.
-- `DataInput` (`data-input.tsx`) — recessed mono well, 56pt min height, accent focus
-  "backlight" ring, `danger` ring on error, optional `suffix`, `multiline`. Takes `ref` (to
-  focus it) and `onNext` (keyboard "Next" → next field; on iOS number pads, which have no return
-  key, an accessory bar with Next / Done). Scrolls itself into view inside a
-  `KeyboardRevealContext` provider.
-- `Field` (`field.tsx`, was `auth-field.tsx`/`AuthField`) — stamped label + `DataInput` + error,
-  with an optional `suffix` unit string. Every form field in the app uses it.
-- `Chip` (`chip.tsx`) — pick-one option: a latching `Key` with an indicator LED (always
-  present, lit when selected, so widths never jump). Room types, units, labour rates, and the
-  sign-up account type.
-- `StepProgress` — a recessed pipe filled with accent up to the current step, one LED node per
-  step (current one pulses), plus the "Step N of 5 · Name" legend.
-- Corner radius scale: `Radius.sm/md/lg/xl/full` only (the `control`/`sheet` aliases are gone).
-- `Led` (`led.tsx`) — status light with mono legend; `accent` / `success` / `warning` / `off`,
-  optional `pulse`. Always labelled, so status is never colour-only.
-- `Divider` — now a machined groove (dark upper lip, lit lower lip), not a hairline.
-- `Readout` / `ReadoutText` (`readout.tsx`) — a backlit "device screen": dark glass in a
-  recessed bezel with CRT scanlines. Fixed `ScreenColors` (a lit screen looks the same in
-  light and dark mode). At most one per screen.
-- `QuoteListPanel` (`quote-list.tsx`) — the saved-quotes list on a panel with its header and
-  loading / error / empty states; shared by Home and the Quotes tab.
+**Primitives** (`src/components/`):
 
-**Carried over:** no card-in-card; currency declared once per section header (`USD`) with bare
-figures below; labels that restate the obvious are dropped; ≥48pt touch targets.
-**Adapted for mobile:** hover states become press states; the spec's external texture images
-(carbon fibre, noise) are left out — a phone app shouldn't depend on a third-party URL.
-Icons: `lucide-react-native` (installed, first used in section 3/4).
+- `Button` (`button.tsx`) — `primary` (ink fill), `secondary` (outlined), `plain`, `destructive`
+  (red text). ≥44pt; loading keeps the label and sets `busy`; disabled keeps a readable label.
+  **Light haptic on primary only.** `PrimaryButton` / `SecondaryButton` / `TextButton` wrap it.
+  `Key` is the plain ≥44pt pressable for icon buttons and rows (no haptic, dims when disabled).
+- `Section` / `Sheet` (`panel.tsx`) — a group with an optional heading and hairline-separated
+  rows; a lifted sheet (`modal` + `onAccessibilityEscape` when presented in a `Modal`).
+- `Divider` — one hairline. `Badge` (`led.tsx`) — outlined status label, tones `accent` /
+  `neutral` / `danger`; status is always in words.
+- `Field` / `DataInput` — label above, ≥3:1 border, ink focus border, inline error. The label is
+  the input's accessibility label and the error its hint. Keeps `ref` + `onNext` chaining, the
+  `KeyboardRevealContext` scroll-into-view and the iOS number-pad Next/Done bar.
+- `Chip` — pick-one pill (ink fill + check when selected; a checked radio for VoiceOver).
+  `SegmentedControl` — 2–3 modes (ft/m, account type); stacks at large text; each segment speaks
+  the group's question as its hint.
+- `Readout` / `ReadoutText` — headline number typography; give figures a spoken label.
+- `StepProgress`, `StepFooter` — see Quote flow architecture.
+- `LoadingState` / `EmptyState` / `ErrorState` (`data-state.tsx`) — the four shared data states;
+  `ErrorState` has Retry and offline wording.
+
+**Helpers.** `moneyLabel()` ("4,820 dollars") for every money figure's accessibility label;
+`announce()` (`lib/a11y.ts`) for VoiceOver announcements; `isNetworkError()`
+(`lib/query-state.ts`) to word an error as "Offline"; `useLargeText()` (fontScale ≥1.3 → stack
+side-by-side rows); `useReduceMotion()` (live Reduce Motion setting — skip position, size and
+scale animation when on).
+
+**Accessibility rules** (the rebuild's acceptance criteria): every control ≥44×44pt with label,
+role and state; money spoken as words; quote rows speak name, total, date and Draft/Final; every
+data screen has loading / empty (with an action) / error (with Retry) / offline; nothing clips
+at the largest Larger Text size; Reduce Motion respected; no colours outside `theme.ts`.
 
 ## Decisions log
+
+- **2026-10-15:** **UI rebuild — native iOS (HIG), presentation only.** Replaced Industrial
+  Skeuomorphism everywhere (see the design system above and
+  [tasks/ui-rebuild.md](./tasks/ui-rebuild.md)). Built in four phases on branch `ui-rebuild`:
+  tokens / primitives / contrast script first, then Summary + Home + Quotes, the wizard, and
+  auth + splash in parallel worktrees, each merged with its own review. No hooks, auth logic,
+  schemas, permissions or payload mapping changed. Six behaviour-adjacent fixes landed as
+  separate commits: pinned wizard footer; cached quotes stay visible when a refresh fails (the
+  global 401 → login path in `lib/query.ts` is unaffected); an empty room-type list falls back
+  to the defaults; the launch overlay waits for the session restore (no timeout, by decision —
+  see the follow-up in the task doc); swipe-down on the wizard is blocked while the draft is
+  dirty (edit mode measured against the hydrated quote); Continue / Sign in / Create account
+  stay enabled and, on tap with errors, focus the first invalid field and announce the error.
+  Also: per-tab native Stacks with large titles, swipe-to-delete on quote rows (the actions
+  sheet and a VoiceOver "Delete" action remain — swipe is never the only path), and Inter /
+  JetBrains Mono removed.
 
 - **2026-09-18:** **Redesign to Industrial Skeuomorphism — section 1 (foundation).** Maintainer
   decisions: build on SDK 57; **keep a dark variant** (charcoal panel) rather than going
@@ -467,7 +480,11 @@ Icons: `lucide-react-native` (installed, first used in section 3/4).
 - [x] **Offline cold launch explains itself on the login screen** (2026-08-16, device-verified)
 - [x] **Expo SDK 54 → 57**, migrated off react-navigation (2026-09-18, static checks only)
 - [x] **Lint and typecheck both clean** under the SDK 57 React Compiler rules (2026-09-18)
-- [x] **Industrial Skeuomorphism redesign** — all 5 sections built 2026-09-18 (typecheck,
+- [x] **UI rebuild to native iOS (HIG)** — 2026-10-15, all phases merged on `ui-rebuild`
+  (typecheck, lint, contrast and removed-name checks, iOS + Android + web export clean).
+  Phase 1 device-verified by the maintainer; **Phases 2–4 not yet device-verified** — checklist
+  in [tasks/ui-rebuild.md](./tasks/ui-rebuild.md) §12
+- [x] ~~Industrial Skeuomorphism redesign~~ (superseded 2026-10-15) — all 5 sections built 2026-09-18 (typecheck,
   lint, iOS + Android + web `expo export` clean). Sections 1–3 device-verified; **4–5 not yet**
 
 ### Verification state (updated 2026-09-18)
@@ -542,7 +559,7 @@ Android if it looks wrong).
 
 - ~~**Materials shows two accent elements at once**~~ — moot: the redesign retired the
   one-accent-per-screen rule (2026-09-18).
-- **App identity is still Expo's** — icon, splash, favicon, the Quotes tab icon, and
+- **App identity is still Expo's** — icon, splash, favicon, the Android Quotes tab icon, and
   `app.json` `slug`/`scheme` (`"mobile"`). A branding pass was explicitly deferred.
 - **Sign-out button overlaps the web tab bar** (web only; fine on native). Not re-checked
   since the Home redesign moved Sign out into the nameplate row.
