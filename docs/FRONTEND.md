@@ -85,7 +85,7 @@
 
 Direction: **a native-feeling iPhone app following Apple's Human Interface Guidelines.** System
 font, semantic text sizes, standard navigation bars and sheets, grouping by spacing and hairline
-dividers, no decorative shadows. It replaced the Industrial Skeuomorphism system (2026-09-18) in
+dividers, no decorative shadows. It replaced the Industrial Skeuomorphism system (introduced 2026-09-18) in
 the UI rebuild — audit, decisions and phase log in [tasks/ui-rebuild.md](./tasks/ui-rebuild.md).
 Tokens live in `src/constants/theme.ts`; the app follows the system light/dark appearance.
 

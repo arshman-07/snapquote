@@ -25,6 +25,7 @@ const REMOVED_NAMES = new Set([
   // Tokens and helpers
   'ScreenColors',
   'FontFamilies',
+  'FontKind',
   'fontFor',
   'Motion',
   // Theme colour keys of the old palette (as `theme.x` or `'x'`).
@@ -32,10 +33,12 @@ const REMOVED_NAMES = new Set([
   'groove',
   'highlight',
   'onAccent',
+  'success', // old LED colours
+  'warning',
 ]);
 
 // Old colour keys are also caught when used as string literals (themeColor="recessed").
-const REMOVED_STRINGS = new Set(['recessed', 'groove', 'highlight', 'onAccent']);
+const REMOVED_STRINGS = new Set(['recessed', 'groove', 'highlight', 'onAccent', 'success', 'warning']);
 
 // Packages that were uninstalled with the custom fonts.
 const REMOVED_MODULES = ['@expo-google-fonts/inter', '@expo-google-fonts/jetbrains-mono'];

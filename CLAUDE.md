@@ -59,7 +59,7 @@ the eventual Directus response (swapped for the real call in Phase 3 without UI 
 ### Platform-specific files
 
 Web overrides use the `.web.tsx` suffix and are resolved automatically by Metro. Currently:
-- `src/components/app-tabs.tsx` (native) vs `app-tabs.web.tsx` (web sidebar nav)
+- `src/components/app-tabs.tsx` (native) vs `app-tabs.web.tsx` (web top bar)
 - `src/components/animated-icon.tsx` (native) vs `animated-icon.web.tsx` (web)
 - `src/hooks/use-color-scheme.ts` vs `use-color-scheme.web.ts`
 
@@ -94,7 +94,11 @@ Native (iOS/Android) tabs use `NativeTabs` from `expo-router/unstable-native-tab
 
 ### Animations
 
-Animations are built with `react-native-reanimated` Keyframes. The native splash overlay uses `react-native-worklets` (`scheduleOnRN`) to bridge the worklet callback back to the React thread.
+Animations use `react-native-reanimated`: a `Keyframe` for the splash overlay's exit, layout
+`entering` animations (the quote actions sheet's slide-up), and CSS-style transitions (the
+progress bar). Every one is gated on `useReduceMotion()` — position, size and scale animation is
+skipped when Reduce Motion is on. The splash overlay uses `react-native-worklets`
+(`scheduleOnRN`) to bridge the worklet callback back to the React thread.
 
 ### Experiments enabled
 

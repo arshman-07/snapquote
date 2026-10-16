@@ -20,15 +20,16 @@ export function Readout({ children, minHeight }: { children: ReactNode; minHeigh
  * Text inside a `Readout`. `figure` is the big tabular number (40pt bold),
  * `label` the line above it, `text` a line of supporting detail.
  *
- * `numberOfLines` and `adjustsFontSizeToFit` are deliberately dropped for
- * figures: shrinking a total to fit defeats the user's text size, so a long
- * figure wraps instead.
+ * `numberOfLines` and `adjustsFontSizeToFit` are deliberately dropped for every
+ * variant: shrinking or truncating text to fit defeats the user's text size,
+ * so long figures and labels wrap instead.
  */
 export function ReadoutText({
   variant = 'text',
   style,
-  numberOfLines,
-  adjustsFontSizeToFit,
+  // Accepted and ignored — see above.
+  numberOfLines: _numberOfLines,
+  adjustsFontSizeToFit: _adjustsFontSizeToFit,
   ...rest
 }: TextProps & { variant?: 'figure' | 'label' | 'text' }) {
   if (variant === 'figure') {
@@ -38,8 +39,6 @@ export function ReadoutText({
     <ThemedText
       type={variant === 'label' ? 'label' : 'caption'}
       themeColor={variant === 'label' ? 'body' : 'muted'}
-      numberOfLines={numberOfLines}
-      adjustsFontSizeToFit={adjustsFontSizeToFit}
       style={style}
       {...rest}
     />
