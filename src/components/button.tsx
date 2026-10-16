@@ -17,11 +17,6 @@ import { keyClick } from '@/lib/haptics';
 type KeyProps = {
   onPress: () => void;
   children: ReactNode;
-  /**
-   * @deprecated The skeuomorphic key variants are gone — every `Key` is now a
-   * plain pressable. Accepted (and ignored) until the screen passes remove it.
-   */
-  variant?: 'chassis' | 'accent' | 'ghost';
   disabled?: boolean;
   /** Layout for the outer touch target (flex, margins, width). */
   style?: StyleProp<ViewStyle>;

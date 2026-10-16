@@ -91,16 +91,6 @@ for (const token of allTokens) {
   }
 }
 
-// ScreenColors.text is a deprecated, scheme-independent icon colour (the Photo
-// step's camera glyph) — as a non-text indicator it needs 3:1 on both pages.
-const screen = readConst('ScreenColors');
-for (const scheme of Object.keys(colors)) {
-  const ratio = contrast(parseColor(screen.text), parseColor(colors[scheme].background));
-  const ok = ratio >= 3;
-  rows.push(`${ok ? 'ok  ' : 'FAIL'} ${scheme.padEnd(5)} ${'ScreenColors.text on background'.padEnd(28)} ${ratio.toFixed(2).padStart(5)} ≥ 3  camera icon (deprecated)`);
-  if (!ok) failures.push(`${scheme}: ScreenColors.text on background is ${ratio.toFixed(2)}:1, needs 3:1`);
-}
-
 console.log(rows.join('\n'));
 if (failures.length) {
   console.error(`\nContrast check failed:\n  ${failures.join('\n  ')}`);

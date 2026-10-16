@@ -79,25 +79,6 @@ export function Sheet({
   );
 }
 
-/**
- * @deprecated Use `Section` (or `Sheet` for `elevated`). Kept so existing
- * screens compile while they are rebuilt; `screws` and `vents` are ignored.
- */
-export function Panel({
-  children,
-  elevated,
-  style,
-}: {
-  children: ReactNode;
-  elevated?: boolean;
-  screws?: boolean;
-  vents?: boolean;
-  style?: StyleProp<ViewStyle>;
-}) {
-  if (elevated) return <Sheet style={style}>{children}</Sheet>;
-  return <Section style={style}>{children}</Section>;
-}
-
 const styles = StyleSheet.create({
   section: {
     gap: Spacing.three,

@@ -34,25 +34,6 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Badge
   );
 }
 
-/**
- * @deprecated Use `Badge`. Maps the old LED tones onto badges so existing
- * screens compile while they are rebuilt: `warning` (Draft, Offline) → accent,
- * everything else → neutral. An LED without a label rendered status by colour
- * alone, so it now renders nothing.
- */
-export function Led({
-  tone = 'accent',
-  label,
-}: {
-  tone?: 'accent' | 'success' | 'warning' | 'off';
-  label?: string;
-  pulse?: boolean;
-  size?: number;
-}) {
-  if (!label) return null;
-  return <Badge label={label} tone={tone === 'warning' ? 'accent' : 'neutral'} />;
-}
-
 const styles = StyleSheet.create({
   badge: {
     alignSelf: 'flex-start',

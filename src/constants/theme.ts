@@ -44,10 +44,6 @@ export const Colors = {
     danger: '#B91C1C',
     /** Dimmed backdrop behind a sheet. */
     scrim: 'rgba(28,25,23,0.4)',
-    /** @deprecated Skeuomorphic well colour; resolves to `surface`. Removed in Phase 4. */
-    recessed: '#FFFFFF',
-    /** @deprecated Skeuomorphic groove colour; resolves to `hairline`. Removed in Phase 4. */
-    groove: '#E7E5E4',
   },
   dark: {
     background: '#18181B',
@@ -61,10 +57,6 @@ export const Colors = {
     accentText: '#FB923C',
     danger: '#F87171',
     scrim: 'rgba(0,0,0,0.6)',
-    /** @deprecated See light. */
-    recessed: '#1F1F23',
-    /** @deprecated See light. */
-    groove: '#3F3F46',
   },
 } as const;
 
@@ -102,11 +94,10 @@ export const ContrastPairs = [
 
 /**
  * Tokens deliberately exempt from contrast checks: decoration that never
- * carries meaning on its own (dividers, the sheet backdrop) and deprecated
- * aliases on their way out. Any other token must appear in a pair above, or
+ * carries meaning on its own (dividers, the sheet backdrop). Any other token must appear in a pair above, or
  * the contrast script fails.
  */
-export const DecorativeTokens = ['hairline', 'scrim', 'recessed', 'groove'] as const;
+export const DecorativeTokens = ['hairline', 'scrim'] as const;
 
 /**
  * Elevation. The only shadow in the system is the sheet — a dialog lifted over
@@ -115,45 +106,11 @@ export const DecorativeTokens = ['hairline', 'scrim', 'recessed', 'groove'] as c
 export const Shadows = {
   light: {
     sheet: '0px 8px 32px rgba(28,25,23,0.18)',
-    /** @deprecated Transparent stand-ins for the old neumorphic shadows. Removed in Phase 4. */
-    card: '0px 0px 0px 0px transparent',
-    /** @deprecated */
-    floating: '0px 0px 0px 0px transparent',
-    /** @deprecated */
-    recessed: '0px 0px 0px 0px transparent',
-    /** @deprecated */
-    dimple: '0px 0px 0px 0px transparent',
   },
   dark: {
     sheet: '0px 8px 32px rgba(0,0,0,0.6)',
-    /** @deprecated */
-    card: '0px 0px 0px 0px transparent',
-    /** @deprecated */
-    floating: '0px 0px 0px 0px transparent',
-    /** @deprecated */
-    recessed: '0px 0px 0px 0px transparent',
-    /** @deprecated */
-    dimple: '0px 0px 0px 0px transparent',
   },
 } as const;
-
-/**
- * @deprecated The backlit-screen palette. Only the Photo step's camera icon
- * still reads it; the Phase 3 wizard pass removes that. A mid grey that holds
- * ≥3:1 as an icon on both page backgrounds.
- */
-export const ScreenColors = {
-  text: '#78716C',
-} as const;
-
-/**
- * @deprecated Custom fonts are gone; the app uses the system font (SF). Kept so
- * the native tab bar still compiles until the Phase 2 pass; returning
- * `undefined` means "system font".
- */
-export function fontFor(..._args: unknown[]): string | undefined {
-  return undefined;
-}
 
 export const Spacing = {
   half: 2,

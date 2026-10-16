@@ -8,7 +8,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint && node scripts/check-contrast.mjs"
+    "lint": "expo lint && node scripts/check-contrast.mjs && node scripts/check-removed.mjs"
   },
   "dependencies": {
     "@directus/sdk": "^23.0.0",
