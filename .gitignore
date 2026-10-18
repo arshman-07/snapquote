@@ -34,6 +34,9 @@ yarn-error.*
 .env
 .env*.local
 
+# per-session working notes (kept locally, not published)
+docs/sessions/
+
 # typescript
 *.tsbuildinfo
 
