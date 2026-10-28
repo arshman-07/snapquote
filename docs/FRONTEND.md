@@ -4,7 +4,7 @@
 
 ## Stack
 
-- **Framework:** Expo / React Native (**Expo SDK 57**, since 2026-09-18 — see AGENTS.md)
+- **Framework:** Expo / React Native (**Expo SDK 58**, since 2026-10-28 — see AGENTS.md)
 - **Routing:** Expo Router (file-based, `src/app/`)
 - **Styling:** Theme tokens (`src/constants/theme.ts`) + `ThemedText` / `ThemedView` primitives,
   with `StyleSheet.create` per screen. **No NativeWind, no Tailwind, no UI kit** — see the
@@ -161,6 +161,34 @@ at the largest Larger Text size; Reduce Motion respected; no colours outside `th
 
 ## Decisions log
 
+- **2026-10-28:** **Upgraded SDK 57 → 58 on `ui-rebuild`.** We didn't choose this one either.
+  Expo Go updated itself on the maintainer's phone and stopped opening SDK 57 projects. The
+  upgrade was done on `ui-rebuild` so it gets device-checked together with the rebuild, and
+  `main` picks it up at merge. `npx expo install expo@^58.0.0 --fix` moved React Native
+  0.86 → 0.88, React 19.2 → 19.3, Reanimated 4.5 → 4.7, Worklets 0.10 → 0.13 and
+  gesture-handler 2 → 3.
+  - **Lockfile regenerated.** The old lock pinned `@expo/ui@57` (pulled in by expo-router),
+    which blocked expo-router 58's optional `@expo/ui@^58` peer. Deleting `node_modules` and
+    `package-lock.json` and running a fresh `npm install` fixed it. `--legacy-peer-deps` was
+    not used. expo-doctor passes 20/20.
+  - **Code changes are type-level only.** RN 0.88's Strict TypeScript API makes refs use
+    instance types, so every `useRef<TextInput | View | ScrollView | Text>` and `Ref<…>` moved
+    to `TextInputInstance` / `ViewInstance` / `ScrollViewInstance` / `TextInstance`. The
+    `KeyboardRevealContext` callback changed with them. `RefreshControl.onRefresh` must now
+    return `void | Promise<void>`, so the two pull-to-refresh handlers use `void refetch()`,
+    the same as the existing `onRetry` handlers. The web tab button casts its slot ref,
+    because expo-router 58 still types it as the old `View` component.
+  - The NativeTabs import moved from `expo-router/unstable-native-tabs` to
+    `expo-router/native-tabs`.
+  - **Checked, no change needed:** no removed RN APIs in use (`InteractionManager`, the
+    `Touchable` export, `Modal animated`, the `StatusBar` colour/translucent props).
+    `web.output` was already `"static"`, so the new server-output default doesn't apply.
+    Node 24.16 is supported.
+  - `npm audit` reports 3 high: `deepmerge` and `zod@3`, both inside Expo's CLI tooling.
+    These are build-time only, and npm's "fix" is a downgrade to SDK 51, so they were left.
+  - **Not verified on a device.** The one visual change to expect: on iOS 26 the Stack header
+    is see-through Liquid Glass by default, and content scrolls under it. This is now on the
+    phone checklist in [tasks/ui-rebuild.md](./tasks/ui-rebuild.md) §12.
 - **2026-10-15:** **UI rebuild — native iOS (HIG), presentation only.** Replaced Industrial
   Skeuomorphism everywhere (see the design system above and
   [tasks/ui-rebuild.md](./tasks/ui-rebuild.md)). Built in four phases on branch `ui-rebuild`:
@@ -480,6 +508,8 @@ at the largest Larger Text size; Reduce Motion respected; no colours outside `th
 - [x] **Offline cold launch explains itself on the login screen** (2026-08-16, device-verified)
 - [x] **Expo SDK 54 → 57**, migrated off react-navigation (2026-09-18, static checks only)
 - [x] **Lint and typecheck both clean** under the SDK 57 React Compiler rules (2026-09-18)
+- [x] **Expo SDK 57 → 58** on `ui-rebuild` (2026-10-28; tsc, lint, expo-doctor and an iOS
+  export all clean, not yet run on a device)
 - [x] **UI rebuild to native iOS (HIG)** — 2026-10-15, all phases merged on `ui-rebuild`
   (typecheck, lint, contrast and removed-name checks, iOS + Android + web export clean).
   Phase 1 device-verified by the maintainer; **Phases 2–4 not yet device-verified** — checklist

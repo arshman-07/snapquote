@@ -21,7 +21,8 @@ de-duplicated the results and re-checked the load-bearing claims. All paths are 
 
 ## 1. Baseline
 
-- `npm run lint` and `npx tsc --noEmit` are both clean on SDK 57 (`expo@57.0.30`, RN 0.86.3). The iOS and
+- `npm run lint` and `npx tsc --noEmit` are both clean on SDK 57 (`expo@57.0.30`, RN 0.86.3).
+  (As of 2026-10-28 the branch is on SDK 58: `expo@58.0.21`, RN 0.88.0. See §12.) The iOS and
   Android `expo export` both succeed.
 - There are no tests. There's no `allowFontScaling` / `maxFontSizeMultiplier` anywhere, so text already
   scales. Nothing checks Reduce Motion: there's no `useReducedMotion`, `AccessibilityInfo` or
@@ -573,7 +574,21 @@ access token) and pull to refresh. Expected: you land on Sign in, and in dev the
 `[auth] session expired mid-session → signing out`. With Airplane mode instead, the quotes stay
 on screen with an "Offline" notice and Retry above them.
 
+**SDK 58 (2026-10-28).** Expo Go updated to SDK 58, so this branch was upgraded before the
+phone check could happen. The code changes are type-level only (FRONTEND.md, 2026-10-28), so
+run the checklist below on SDK 58 and also check the **SDK 58** items in it.
+
 ### Phone checklist (nothing here has been verified on a device)
+
+**SDK 58 — check this first**
+- The app opens in the updated Expo Go with no "incompatible SDK" error and no red box.
+- Headers on Home, Quotes and every wizard step: on iOS 26 the bar is now see-through Liquid
+  Glass by default, with content scrolling under it. Check that titles, Sign out, Cancel and the
+  back chevron are readable in light and dark. Also check that no screen's first row or the
+  "Step N of 5" bar starts hidden under the header.
+- The tab bar still shows both tabs with their icons. (Its import path changed.)
+- Pull to refresh on Home and Quotes still spins and then stops.
+- Dimensions Next chaining and the scroll-into-view still work. (Its ref types changed.)
 
 Settings used below — **Largest text:** Settings → Accessibility → Display & Text Size → Larger
 Text → Larger Accessibility Sizes on, slider to max. **Dark mode:** Settings → Display &

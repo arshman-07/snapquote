@@ -1,11 +1,11 @@
 # Expo HAS CHANGED
 
-This project uses **Expo SDK 57** (`expo@57`). Read the exact versioned docs at
-https://docs.expo.dev/versions/v57.0.0/ before writing any code.
+This project uses **Expo SDK 58** (`expo@58`). Read the exact versioned docs at
+https://docs.expo.dev/versions/v58.0.0/ before writing any code.
 
 The SDK tracks whatever the maintainer's Expo Go runs, because that phone is the only
-test device. Expo Go auto-updated itself to SDK 57 on 2026-09-18 and the project had to
-follow the same day — it was pinned to 54 until then. Don't upgrade on your own
+test device. Expo Go has forced an upgrade twice: SDK 54 → 57 on 2026-09-18 and
+57 → 58 on 2026-10-28. Both times the project followed the same day. Don't upgrade on your own
 initiative; if Expo Go forces it again, migrate properly rather than pinning around it.
 
 ## expo-router no longer uses react-navigation
@@ -26,15 +26,27 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 ```
 
 There is a compat entry (`expo-router/react-navigation`, plus `expo-router/js-stack`,
-`/js-tabs`, `/js-top-tabs`) for third-party code, but everything it re-exports is marked
-deprecated for removal in a future SDK. Prefer the `expo-router` root export.
+`/js-tabs`, `/js-top-tabs`) for third-party code. Everything it re-exports is marked
+deprecated, and SDK 58 already removed part of it. Prefer the `expo-router` root export.
+
+As of SDK 58, Native Tabs import from `expo-router/native-tabs`. The
+`unstable-native-tabs` path is the old name.
 
 **Never** set `EXPO_ROUTER_DISABLE_RN_NAVIGATION_CHECK=1` to get past the bundler error.
 It exists for third-party packages that still import react-navigation, not for app code.
 
+## React Native 0.88 types are strict
+
+SDK 58 turned on RN's Strict TypeScript API, and component names no longer work as
+ref types. Use the instance types, which are exported from `react-native`:
+`useRef<TextInputInstance>`, `Ref<ViewInstance>`, `ScrollViewInstance`, `TextInstance`,
+`PressableInstance`. `useRef<TextInput>` no longer compiles. Deep imports from
+`react-native/Libraries/*` are type errors too. Don't add the
+`react-native-legacy-deep-imports` opt-out; it's due to be removed after RN 0.89.
+
 ## React Compiler lint rules are strict
 
-`app.json` sets `reactCompiler: true`, and `eslint-config-expo@57` ships
+`app.json` sets `reactCompiler: true`, and `eslint-config-expo@58` ships
 `eslint-plugin-react-hooks@7`, whose rules are enforced as errors:
 
 - **No reading or writing a ref during render** (`react-hooks/refs`). To remember a value

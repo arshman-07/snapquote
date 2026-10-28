@@ -90,7 +90,7 @@ text/view primitives.
 
 ### Navigation
 
-Native (iOS/Android) tabs use `NativeTabs` from `expo-router/unstable-native-tabs`. Web uses `Tabs`/`TabList`/`TabTrigger`/`TabSlot` from `expo-router/ui` with a custom horizontal top bar.
+Native (iOS/Android) tabs use `NativeTabs` from `expo-router/native-tabs`. Web uses `Tabs`/`TabList`/`TabTrigger`/`TabSlot` from `expo-router/ui` with a custom horizontal top bar.
 
 ### Animations
 
