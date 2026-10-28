@@ -1,5 +1,5 @@
 import { type Ref } from 'react';
-import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
+import { StyleSheet, View, type TextInputInstance, type TextInputProps } from 'react-native';
 
 import { DataInput } from '@/components/data-input';
 import { ThemedText } from '@/components/themed-text';
@@ -25,7 +25,7 @@ export function Field({
   /** Unit or hint shown at the end of the field ("ft", "/ day"). */
   suffix?: string;
   /** Forwarded to the TextInput (e.g. to focus it from the previous field). */
-  ref?: Ref<TextInput>;
+  ref?: Ref<TextInputInstance>;
   /** Focus the next field — see `DataInput`. */
   onNext?: () => void;
 }) {

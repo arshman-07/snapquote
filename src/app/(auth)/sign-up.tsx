@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch, type FieldErrors } from 'react-hook-form';
-import { StyleSheet, View, type TextInput } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { AppName, AuthHeader, AuthScaffold, AuthSwitchLink } from '@/components/auth-chrome';
 import { PrimaryButton } from '@/components/button';
@@ -59,11 +59,11 @@ export default function SignUpScreen() {
   // Text inputs in visual order, for the keyboard's Next chain
   // (company → name → email → password → confirm) and for focusing the first
   // invalid field on submit.
-  const companyRef = useRef<TextInput>(null);
-  const nameRef = useRef<TextInput>(null);
-  const emailRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
-  const confirmRef = useRef<TextInput>(null);
+  const companyRef = useRef<TextInputInstance>(null);
+  const nameRef = useRef<TextInputInstance>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmRef = useRef<TextInputInstance>(null);
 
   const { control, handleSubmit, trigger, formState } = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),

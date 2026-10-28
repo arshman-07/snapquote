@@ -6,6 +6,8 @@ import {
   StyleSheet,
   TextInput,
   View,
+  type TextInputInstance,
+  type ViewInstance,
   type TextInputProps,
 } from 'react-native';
 
@@ -17,7 +19,7 @@ import { useTheme } from '@/hooks/use-theme';
 
 type DataInputProps = TextInputProps & {
   /** Forwarded to the TextInput, so a form can move focus between fields. */
-  ref?: Ref<TextInput>;
+  ref?: Ref<TextInputInstance>;
   /** Validation failed — the border turns to the danger colour. */
   error?: boolean;
   /** Trailing unit/hint inside the field (e.g. "ft", "/ day"). */
@@ -57,7 +59,7 @@ export function DataInput({
 }: DataInputProps) {
   const theme = useTheme();
   const reveal = useKeyboardReveal();
-  const wellRef = useRef<View>(null);
+  const wellRef = useRef<ViewInstance>(null);
   const [focused, setFocused] = useState(false);
   const accessoryId = useId();
 

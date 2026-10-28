@@ -26,7 +26,7 @@ export default function QuotesScreen() {
       refreshControl={
         <RefreshControl
           refreshing={quotesQuery.isRefetching}
-          onRefresh={() => quotesQuery.refetch()}
+          onRefresh={() => void quotesQuery.refetch()}
         />
       }>
       <QuoteListPanel

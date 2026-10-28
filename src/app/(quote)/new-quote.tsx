@@ -2,7 +2,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'expo-router';
 import { useRef } from 'react';
 import { Controller, useForm, useWatch, type FieldErrors } from 'react-hook-form';
-import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  StyleSheet,
+  View,
+  type TextInputInstance,
+  type TextInstance,
+} from 'react-native';
 
 import { Chip } from '@/components/chip';
 import { LoadingState } from '@/components/data-state';
@@ -54,11 +60,11 @@ export default function DimensionsScreen() {
 
   // Keyboard "Next" walks length → width → height; height's key is "Done".
   // Length's ref is only for focusing it when Continue finds it invalid.
-  const lengthRef = useRef<TextInput>(null);
-  const widthRef = useRef<TextInput>(null);
-  const heightRef = useRef<TextInput>(null);
+  const lengthRef = useRef<TextInputInstance>(null);
+  const widthRef = useRef<TextInputInstance>(null);
+  const heightRef = useRef<TextInputInstance>(null);
   // The Room heading, so a missing room can move VoiceOver focus there.
-  const roomLabelRef = useRef<Text>(null);
+  const roomLabelRef = useRef<TextInstance>(null);
 
   // Room types come from Directus. While loading we show a spinner; on error /
   // offline — or when the server answers with an empty list — we fall back to

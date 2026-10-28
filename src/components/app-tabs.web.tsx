@@ -6,8 +6,8 @@ import {
   TabTriggerSlotProps,
   TabListProps,
 } from 'expo-router/ui';
-import React from 'react';
-import { Pressable, View, StyleSheet } from 'react-native';
+import React, { type Ref } from 'react';
+import { Pressable, View, StyleSheet, type PressableInstance } from 'react-native';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
@@ -37,10 +37,13 @@ export default function AppTabs() {
 
 // Selection is carried by weight and colour, and exposed to assistive tech as
 // the tab's selected state. At least 44pt tall so it's a comfortable target.
-export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+export function TabButton({ children, isFocused, ref, ...props }: TabTriggerSlotProps) {
   return (
     <Pressable
       {...props}
+      // expo-router 58 still types this slot's ref as `View` (the component),
+      // which RN 0.88's strict types reject; at runtime it's the host instance.
+      ref={ref as Ref<PressableInstance>}
       accessibilityRole="tab"
       accessibilityState={{ selected: !!isFocused }}
       style={({ pressed }) => [styles.tabButton, pressed && styles.pressed]}>

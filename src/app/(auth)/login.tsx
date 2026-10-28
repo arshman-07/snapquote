@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, type FieldErrors } from 'react-hook-form';
-import { StyleSheet, View, type TextInput } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { AppName, AuthHeader, AuthScaffold, AuthSwitchLink } from '@/components/auth-chrome';
 import { PrimaryButton, SecondaryButton } from '@/components/button';
@@ -44,8 +44,8 @@ export default function LoginScreen() {
 
   // The text inputs, so the email field's Next key can move focus to the
   // password and an invalid submit can focus the first field with an error.
-  const emailRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
 
   // Reconnected? Trade the stored refresh token for a session instead of making
   // the user type a password we already have a token for. On success the gate

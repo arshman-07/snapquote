@@ -36,7 +36,7 @@ export default function HomeScreen() {
       refreshControl={
         <RefreshControl
           refreshing={quotesQuery.isRefetching}
-          onRefresh={() => quotesQuery.refetch()}
+          onRefresh={() => void quotesQuery.refetch()}
         />
       }>
       <Stack.Screen

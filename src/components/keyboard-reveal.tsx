@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { type View } from 'react-native';
+import { type ViewInstance } from 'react-native';
 
 /**
  * "Scroll this field into view." A scrolling screen that hosts inputs provides
@@ -9,7 +9,7 @@ import { type View } from 'react-native';
  * Screens that don't provide it get `null` and inputs simply don't scroll —
  * the auth screens and the rename dialog rely on KeyboardAvoidingView instead.
  */
-export const KeyboardRevealContext = createContext<((node: View | null) => void) | null>(null);
+export const KeyboardRevealContext = createContext<((node: ViewInstance | null) => void) | null>(null);
 
 export function useKeyboardReveal() {
   return useContext(KeyboardRevealContext);

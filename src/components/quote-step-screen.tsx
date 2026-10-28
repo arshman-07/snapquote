@@ -1,6 +1,15 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Keyboard, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  Alert,
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+  type ViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Key } from '@/components/button';
@@ -60,15 +69,15 @@ export function QuoteStepScreen({
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
 
-  const scrollRef = useRef<ScrollView>(null);
-  const contentRef = useRef<View>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<ViewInstance>(null);
   // The last field that asked to be revealed, so it can be re-revealed once the
   // keyboard has opened and the extra padding exists to scroll into.
-  const revealedRef = useRef<View | null>(null);
+  const revealedRef = useRef<ViewInstance | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const reveal = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       revealedRef.current = node;
       const content = contentRef.current;
       if (!node || !content) return;
