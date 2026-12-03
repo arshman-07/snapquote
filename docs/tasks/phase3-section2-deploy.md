@@ -5,6 +5,43 @@ sweeper) plus the updated `quote-payload-validator` and `quote-item-owner-guard`
 **Do the steps in order.** Step 4 (the permission grant) must come after the guards are
 confirmed live, or the new `quotes` fields would be writable unchecked.
 
+**Status: deployed. Probes passed with 0 failures on 2026-12-03.**
+
+## What's on the devbox
+
+**The devbox only gets code by `scp` from the PC, never through git.** Pushing a branch
+changes nothing there, so after editing an extension, copy its folder and restart (step 3).
+
+| Folder in `~/directus/extensions/` | Copied |
+|---|---|
+| `estimate-requests` | by 2026-12-03, exact date to confirm |
+| `quote-item-owner-guard` | by 2026-12-03, exact date to confirm |
+| `quote-payload-validator` | by 2026-12-03, exact date to confirm |
+
+Check for drift, and get the real copy dates, from the PC in Git Bash:
+
+```bash
+DEVBOX=<user>@100.64.144.41 bash scripts/check-extension-drift.sh
+```
+
+- [ ] Every folder says `OK`. `DRIFT` lists the files that differ. Run it after every copy and
+      before blaming the code for a failed probe. `OK` doesn't prove Directus was restarted.
+
+**Compose override** for the `directus11` service. These are the values it was set up from;
+they haven't been read back from the devbox yet. Key values stay blank here.
+
+```yaml
+services:
+  directus11:
+    environment:
+      GEMINI_API_KEY: ""
+      TAVILY_API_KEY: ""
+      ESTIMATE_FAKE_USERS: "f272d4d3-1f74-4571-bee8-9ff49f92d1d9,<user B id>"
+      FILES_MAX_UPLOAD_SIZE: "10mb"
+      FILES_MIME_TYPE_ALLOW_LIST: "image/jpeg,image/png,image/heic,image/heif"
+      IMPORT_IP_DENY_LIST: "0.0.0.0/0,::/0"
+```
+
 ---
 
 ## 1. Get the API keys (free tiers)
@@ -17,8 +54,7 @@ real customer photos or addresses, until the paid tier at launch.
 
 ## 2. Add the environment variables
 
-In the devbox `docker-compose.yml`, under the `directus` service's `environment:` (or the
-`.env` it reads), add:
+In the devbox compose override, under the `directus11` service's `environment:`, add:
 
 ```yaml
 GEMINI_API_KEY: "<your Gemini key>"
@@ -46,16 +82,21 @@ PRICE_CACHE_DAYS: "7"
 
 ## 3. Copy the extensions and restart
 
-From the repo on the devbox (or after copying the folders across), into the directory
-mounted at `/directus/extensions`:
+On the PC, from the repo folder:
 
 ```bash
-cp -r directus/extensions/estimate-requests       ~/directus/extensions/
-cp -r directus/extensions/quote-payload-validator ~/directus/extensions/
-cp -r directus/extensions/quote-item-owner-guard  ~/directus/extensions/
-docker compose up -d directus     # picks up the new env vars and restarts
-docker compose logs directus | grep -i -E "extension|estimate"
+scp -r directus/extensions/* <user>@100.64.144.41:directus/extensions/
 ```
+
+Then on the devbox, in `~/directus`:
+
+```bash
+docker compose up -d directus11      # applies new env vars
+docker compose restart directus11    # loads the new extension code
+docker compose logs directus11 | grep -i -E "extension|estimate"
+```
+
+Then run the drift check above.
 
 - [ ] The logs show all three extensions loaded, with no load errors. A missing line means
       that extension is **not running**: stop and send me the log.

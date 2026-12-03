@@ -222,9 +222,9 @@ The starting point, so we know what we're fixing:
   This is the same kind of gap as `quote_items` create (§2.2a). Section 2's filter hook
   must confirm each id is the caller's own upload before the AI ever sees it, or a user
   could get someone else's photo described back to them.
-- 🔜 **Foreign estimate link on `quotes` — code written 2026-10-14, awaiting deploy.** `quote-item-owner-guard` loads the estimate as the caller and refuses anything but a plain id. The same plain-id rule now also hardens the existing `quote_items.quote` check: a nested `{id: …}` object was only refused by accident, by Directus's key validation. Once `quotes` Create/Update
+- ✅ **Foreign estimate link on `quotes` — closed 2026-12-03.** `quote-item-owner-guard` requires the estimate's `user_created` to be the caller and refuses anything but a plain id. It was open for a while because the devbox was running the July copy of the guard; `scripts/check-extension-drift.sh` now shows that kind of drift. The same plain-id rule now also hardens the existing `quote_items.quote` check: a nested `{id: …}` object was only refused by accident, by Directus's key validation. Once `quotes` Create/Update
   grant `estimate_request`, the payload validator must reject an estimate id the caller
-  doesn't own. Not exploitable today because those fields are Read-only.
+  doesn't own. The deployed guard does this, and the probes pass.
 - ❓ **Admin account hygiene** — strong unique password on the Directus admin,
   admin UI not exposed beyond LAN/Tailscale, static admin tokens avoided.
 
