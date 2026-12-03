@@ -7,10 +7,12 @@
  * whatever storage driver the box uses, local disk or S3, without knowing
  * where files live.
  *
- * It runs with `accountability: null` (as the system). That is safe because
- * guards.js has already checked, as the caller, that every id belongs to the
- * user who created the request; this module only reads what passed that
- * check.
+ * It runs with `accountability: null` (as the system), so it could read any
+ * user's file. checkOwnership() is what makes that safe: every photo must have
+ * been uploaded by the user who created the request. guards.js refuses foreign
+ * photos when the request is created; checking again here, right before the
+ * read, covers rows that never went through that filter (internal writes) or
+ * were edited since.
  *
  * Phone photos are several MB each and Gemini caps an inline request at
  * 20 MB, so each photo is downscaled to JPEG by Directus's transformer on the
@@ -42,15 +44,19 @@ const PHOTO_TRANSFORMATION = {
 
 /**
  * Resolves to [{ mimeType, data }] (data base64), [] when there are no
- * photos. Throws EstimateError if any photo can't be used: an estimate that
- * silently dropped a photo would claim to have seen something it didn't.
+ * photos. `userId` is the request's user_created. Throws EstimateError if any
+ * photo isn't theirs or can't be used: an estimate that silently dropped a
+ * photo would claim to have seen something it didn't.
  */
-export async function loadPhotos(fileIds, { services, getSchema, database }) {
+export async function loadPhotos(fileIds, userId, { services, getSchema, database }) {
   if (fileIds === null || fileIds === undefined) return [];
   if (!Array.isArray(fileIds) || fileIds.length > MAX_PHOTOS) {
     throw unusable('photos must be a list of at most ' + MAX_PHOTOS + ' file ids');
   }
   if (fileIds.length === 0) return [];
+
+  // Before any bytes are read, so one foreign id means no photo is opened.
+  await checkOwnership(fileIds, userId, database);
 
   const schema = await getSchema();
   const assets = new services.AssetsService({ schema, knex: database, accountability: null });
@@ -60,6 +66,22 @@ export async function loadPhotos(fileIds, { services, getSchema, database }) {
     photos.push(await loadOne(assets, id));
   }
   return photos;
+}
+
+// Missing and foreign files fail the same way, so the row's error can't be used
+// to find out which file ids exist.
+async function checkOwnership(fileIds, userId, database) {
+  // Without an owner, `null === null` would match files nobody owns.
+  if (!userId) throw unusable('the request has no user_created to match its photos against');
+
+  const files = await database('directus_files').select('id', 'uploaded_by').whereIn('id', fileIds);
+
+  // Postgres matches UUIDs in any case but returns them in lower case.
+  const owned = new Set(files.filter((file) => file.uploaded_by === userId).map((file) => file.id.toLowerCase()));
+  const foreign = fileIds.filter((id) => !owned.has(String(id).toLowerCase()));
+  if (foreign.length > 0) {
+    throw unusable('photo(s) not uploaded by the request owner: ' + foreign.join(', '));
+  }
 }
 
 async function loadOne(assets, id) {

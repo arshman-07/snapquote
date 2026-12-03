@@ -32,6 +32,17 @@ pass=0
 fail=0
 skip=0
 
+# report DESC  EXPECTED_REGEX  HTTP_CODE — print and count one result.
+report() {
+  if [[ "$3" =~ ^($2)$ ]]; then
+    printf '  \033[32mPASS\033[0m  %-52s -> %s\n' "$1" "$3"
+    ((pass++))
+  else
+    printf '  \033[31mFAIL\033[0m  %-52s -> %s (expected %s)\n' "$1" "$3" "$2"
+    ((fail++))
+  fi
+}
+
 # probe DESC  EXPECTED_REGEX  METHOD  PATH  TOKEN(none|garbage|<jwt>)  [BODY]
 probe() {
   local desc="$1" expected="$2" method="$3" path="$4" token="$5" body="${6:-}"
@@ -44,13 +55,7 @@ probe() {
   [[ -n "$body" ]] && args+=(-H "Content-Type: application/json" -d "$body")
   local code
   code="$(curl "${args[@]}" "$BASE_URL$path")"
-  if [[ "$code" =~ ^($expected)$ ]]; then
-    printf '  \033[32mPASS\033[0m  %-52s -> %s\n' "$desc" "$code"
-    ((pass++))
-  else
-    printf '  \033[31mFAIL\033[0m  %-52s -> %s (expected %s)\n' "$desc" "$code" "$expected"
-    ((fail++))
-  fi
+  report "$desc" "$expected" "$code"
 }
 
 extract() { grep -o "\"$1\":\"[^\"]*\"" | head -1 | sed "s/\"$1\":\"//;s/\"$//"; }
@@ -426,6 +431,85 @@ else
   # the guard refuses anything but a plain id.
   probe "PATCH own quote -> {id: B's estimate}"    403\|404 PATCH "/items/quotes/$CREATED_QUOTE" "$TOKEN_A" "{\"estimate_request\":{\"id\":\"$ESTIMATE_B\"}}"
 fi
+
+echo
+echo "== Group I: photo uploads (directus_files) =="
+# Photos are private: a user may upload, read and delete only their own, and
+# never edit a file record. Needs the App User directus_files permissions and
+# the FILES_* limits in docs/tasks/photo-estimation.md. A 200 on the type or
+# size probe means the limits aren't set on the box.
+#
+# Every probe upload is named with this prefix, so the sweep at the end can find
+# them all, including any a failed probe or an interrupted run left behind.
+PROBE_FILE_PREFIX="snapquote-probe-"
+# Must be over FILES_MAX_UPLOAD_SIZE (10mb).
+OVERSIZE_MB=11
+# A valid 1x1 JPEG.
+TINY_JPEG='/9j/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z'
+
+# upload DESC  EXPECTED_REGEX  TOKEN(none|<jwt>)  NAME  MIME_TYPE  [FIELD=VALUE]
+# Uploads stdin as a file and leaves the response body in $TMP, like probe().
+# The extra field goes first: Directus ignores fields sent after the file.
+upload() {
+  local desc="$1" expected="$2" token="$3" name="$4" mime="$5" field="${6:-}"
+  local args=(-s -o "$TMP" -w '%{http_code}')
+  [[ "$token" != none ]] && args+=(-H "Authorization: Bearer $token")
+  [[ -n "$field" ]] && args+=(--form-string "$field")
+  args+=(-F "file=@-;filename=$PROBE_FILE_PREFIX$name;type=$mime")
+  local code
+  code="$(curl "${args[@]}" "$BASE_URL/files?fields=id,uploaded_by")"
+  report "$desc" "$expected" "$code"
+}
+
+# Delete every probe file this account can see. -g: the [] in the filter are
+# literal, not a curl URL range.
+sweep_files() { # TOKEN
+  local id
+  curl -s -g -H "Authorization: Bearer $1" \
+    "$BASE_URL/files?limit=-1&fields=id&filter[filename_download][_starts_with]=$PROBE_FILE_PREFIX" \
+    | grep -oE '"id":"[^"]+"' | cut -d'"' -f4 | while read -r id; do
+      printf '  delete %-47s -> %s\n' "$id" \
+        "$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer $1" "$BASE_URL/files/$id")"
+    done
+}
+
+USER_A="$(curl -s -H "Authorization: Bearer $TOKEN_A" "$BASE_URL/items/quotes/$QUOTE_A?fields=user_created" | extract user_created)"
+
+upload "POST file (unauthenticated)"             403 none       anon.jpg  image/jpeg < <(base64 -d <<< "$TINY_JPEG")
+upload "POST small JPEG"                         200 "$TOKEN_A" photo.jpg image/jpeg < <(base64 -d <<< "$TINY_JPEG")
+FILE_A="$(extract id < "$TMP")"
+FILE_A_OWNER="$(extract uploaded_by < "$TMP")"
+
+if [[ -z "$FILE_A" ]]; then
+  printf '  \033[31mFAIL\033[0m  %-52s -> setup failed (no file id came back)\n' "file read/write probes"; ((fail++))
+else
+  # The Read/Delete rules and the estimate photo check all rely on this.
+  if [[ -n "$USER_A" && "$FILE_A_OWNER" == "$USER_A" ]]; then
+    printf '  \033[32mPASS\033[0m  %-52s -> user A\n' "uploaded_by is set to the uploader"; ((pass++))
+  else
+    printf '  \033[31mFAIL\033[0m  %-52s -> "%s"\n' "uploaded_by is set to the uploader" "$FILE_A_OWNER"; ((fail++))
+  fi
+  probe "B: GET A's file record"                 403\|404 GET    "/files/$FILE_A"  "$TOKEN_B"
+  # The image itself is served from /assets, not /files.
+  probe "B: GET A's image"                       403\|404 GET    "/assets/$FILE_A" "$TOKEN_B"
+  probe "GET A's image (unauthenticated)"        403\|404 GET    "/assets/$FILE_A" none
+  probe "B: DELETE A's file"                     403\|404 DELETE "/files/$FILE_A"  "$TOKEN_B"
+  probe "PATCH own file (no Update)"             403      PATCH  "/files/$FILE_A"  "$TOKEN_A" '{"title":"probe-edit"}'
+  # Also proves B's delete above didn't go through.
+  probe "GET own image"                          200      GET    "/assets/$FILE_A" "$TOKEN_A"
+  probe "DELETE own file"                        204      DELETE "/files/$FILE_A"  "$TOKEN_A"
+fi
+
+# Directus 11.13 saves a client-sent uploaded_by as is, so only the Create field
+# list stops A filing a photo under B's name. A 200/204 here means Create allows
+# too many fields.
+upload "POST file claiming B uploaded it"        403 "$TOKEN_A" forged.jpg image/jpeg "uploaded_by=$USER_B" < <(base64 -d <<< "$TINY_JPEG")
+upload "POST disallowed type (text/plain)"       400 "$TOKEN_A" notes.txt  text/plain <<< "probe"
+upload "POST oversized image (${OVERSIZE_MB} MB)"            413 "$TOKEN_A" huge.jpg   image/jpeg < <(head -c $((OVERSIZE_MB * 1024 * 1024)) /dev/zero)
+
+echo "  -- removing leftover probe files (none expected when everything passes) --"
+sweep_files "$TOKEN_A"
+sweep_files "$TOKEN_B"
 
 echo
 echo "== Cleanup =="

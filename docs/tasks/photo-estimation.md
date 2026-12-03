@@ -78,7 +78,8 @@ P2 needs section 2 deployed (`tasks/phase3-section2-deploy.md`) before it can be
 ### P1 — built 2026-12-03 (branch `photo-p1`, off `ui-rebuild`)
 
 Built on `ui-rebuild` because the rebuild rewrote `photo.tsx`; it merges after `ui-rebuild`.
-lint and `tsc` are clean. **Nothing below has been verified on a device.**
+lint and `tsc` are clean. The maintainer confirmed on 2026-12-03 that uploading works on the
+phone; the individual checks below are still unticked.
 
 Files: `src/app/(quote)/photo.tsx`, `src/lib/photo-upload.ts` (new),
 `src/context/quote-draft.tsx`, `src/components/quote-baseline.tsx`, `src/lib/quote-payload.ts`,
@@ -93,13 +94,28 @@ are always released.
 
 **Maintainer steps:**
 
+- [ ] **Devbox `docker-compose.yml`, before granting the permissions below.** Under the
+  `directus` service's `environment:` (no spaces after the commas), then
+  `docker compose up -d directus`:
+
+  ```yaml
+  FILES_MAX_UPLOAD_SIZE: "10mb"
+  FILES_MIME_TYPE_ALLOW_LIST: "image/jpeg,image/png,image/heic,image/heif"
+  IMPORT_IP_DENY_LIST: "0.0.0.0/0,::/0"
+  ```
+
+  - The first two apply to every upload on the instance, the admin's included.
+  - The third turns off `POST /files/import`. Anyone with Create can call it to make the
+    server fetch a URL (the LAN included), and the first two limits don't apply to it. It also
+    blocks the Flows "Webhook / Request URL" operation. Not yet tested on the box.
 - [ ] **Directus admin — App User policy → `directus_files`:**
-  - **Create:** All access, or field-limited to at least `storage`, `filename_download`,
-    `type`, `filesize`, `title`, `folder`. If uploads then fail with 403, widen it.
-  - **Read:** custom filter `uploaded_by` *Equals* `$CURRENT_USER`.
+  - **Create:** only the fields `storage`, `filename_download`, `type`, `title`, `folder`.
+    **Never all fields:** Directus 11.13 sets `uploaded_by` from the login, but a client that
+    is allowed to send the field can overwrite it and file a photo under someone else's name.
+  - **Read:** all fields, custom filter `uploaded_by` *Equals* `$CURRENT_USER`.
   - **Delete:** the same filter.
   - **Update:** none. **Public:** none.
-  - Save, reopen, confirm it stuck.
+  - Save, reopen, confirm it stuck, then run `scripts/probe-permissions.sh` (Group I).
 - [ ] **Phone (Expo Go), on the Photo step:**
   - Take photo: the camera opens, the photo shows as "Uploading…" then "Uploaded".
   - Choose from library: multi-pick 3; the picker won't let you pick more than the slots left.
@@ -130,5 +146,5 @@ are always released.
 ## Status
 
 - [x] Phase 1: placeholder capture screen built (2026-06-29)
-- [x] P1: real capture + upload to Directus, built 2026-12-03 on `photo-p1` (not device-checked)
+- [x] P1: real capture + upload to Directus, built 2026-12-03 on `photo-p1`, upload works on the phone
 - [ ] P2: Materials step sends photo ids with `estimate_requests` (needs section 2 deployed)

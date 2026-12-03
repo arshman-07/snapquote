@@ -95,7 +95,7 @@ async function runClaimed(row, { writer, heartbeat, context, config }) {
   const inputs = toInputs(row);
   const geometry = computeGeometry(inputs);
   const provider = selectProvider(row.user_created, { config, database, logger });
-  const photos = await loadPhotos(row.photos, context);
+  const photos = await loadPhotos(row.photos, row.user_created, context);
 
   const result = startResult(row.result, photos.length > 0);
   const held = await writer.saveResult(result);

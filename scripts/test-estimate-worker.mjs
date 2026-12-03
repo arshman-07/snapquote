@@ -66,6 +66,7 @@ async function waitFor(condition, timeoutMs = 2000) {
 // Covers only the query shapes the worker uses:
 //   db(table).where({...}).where(col, op, value).where((q) => q.whereNull(col).orWhere(col, op, value))
 //   .orderBy(col, 'desc').first(cols) / .update(fields[, returning]) / .insert(row), and db.raw('col + 1').
+//   db(table).select(...).whereIn(col, values), awaited as rows (select() columns are ignored).
 // `update(fields, ['col'])` mimics Postgres RETURNING: it resolves to the
 // updated rows' picked columns instead of a count.
 // `updateDelay(table, n)` lets a test make the n-th UPDATE slow, to provoke
@@ -121,6 +122,12 @@ function createDb(tables, { updateDelay = () => 0, beforeRead = () => {} } = {})
         if (direction !== 'desc') throw new Error('stub only supports desc ordering');
         order = column;
         return query;
+      },
+      select() {
+        return query;
+      },
+      async whereIn(column, values) {
+        return matching().filter((row) => values.includes(row[column]));
       },
       async first() {
         beforeRead(table);
@@ -205,10 +212,12 @@ function createLogger() {
   return { lines, info: record('info'), warn: record('warn'), error: record('error'), debug: record('debug') };
 }
 
-// A minimal stand-in for Directus's AssetsService: serves `files` by id.
-function assetsServiceFor(files) {
+// A minimal stand-in for Directus's AssetsService: serves `files` by id and
+// logs every id it is asked for in `assetReads`.
+function assetsServiceFor(files, assetReads) {
   return class AssetsService {
     async getAsset(id) {
+      assetReads.push(id);
       const file = files[id];
       if (!file) throw new Error('not found');
       return { stream: Readable.from([file.bytes]), file: { type: file.type } };
@@ -217,7 +226,13 @@ function assetsServiceFor(files) {
 }
 
 function setup({ rows = [pendingRow()], env = {}, files = {}, updateDelay, beforeRead } = {}) {
-  const tables = { estimate_requests: rows, price_cache: [] };
+  // Files belong to FAKE_USER (who owns pendingRow) unless they set uploadedBy.
+  const fileRows = Object.entries(files).map(([id, file]) => ({
+    id,
+    uploaded_by: file.uploadedBy === undefined ? FAKE_USER : file.uploadedBy,
+  }));
+  const tables = { estimate_requests: rows, price_cache: [], directus_files: fileRows };
+  const assetReads = [];
   const database = createDb(tables, { updateDelay, beforeRead });
   const logger = createLogger();
   const context = {
@@ -225,10 +240,10 @@ function setup({ rows = [pendingRow()], env = {}, files = {}, updateDelay, befor
     logger,
     env,
     getSchema: async () => ({}),
-    services: { AssetsService: assetsServiceFor(files) },
+    services: { AssetsService: assetsServiceFor(files, assetReads) },
   };
   const config = loadConfig({ ESTIMATE_FAKE_USERS: FAKE_USER, ...env });
-  return { tables, database, logger, context, config };
+  return { tables, database, logger, context, config, assetReads };
 }
 
 const resultOf = (row) => (typeof row.result === 'string' ? JSON.parse(row.result) : row.result);
@@ -471,6 +486,40 @@ section('Photos');
   await runEstimate('req-1', { context, config });
   const row = tables.estimate_requests[0];
   check('unusable photo fails the request with the photos message', row.status === 'failed' && row.error === USER_MESSAGES.photos);
+}
+
+// Every photo must have been uploaded by the request's user_created. A refusal
+// must also come before any file is opened and before any tier is started.
+{
+  const jpeg = { type: 'image/jpeg', bytes: Buffer.from('jpeg bytes') };
+  const files = {
+    mine: jpeg,
+    theirs: { ...jpeg, uploadedBy: 'someone-else' },
+    ownerless: { ...jpeg, uploadedBy: null },
+  };
+
+  // Keys are set so the request with no owner (not a fake-provider user) gets
+  // past provider selection to the photo check. Nothing is ever fetched.
+  const env = { GEMINI_API_KEY: GEMINI_KEY, TAVILY_API_KEY: TAVILY_KEY };
+
+  for (const [label, overrides] of [
+    ["someone else's photo", { photos: ['theirs'] }],
+    ["own photo plus someone else's", { photos: ['mine', 'theirs'] }],
+    ['photo that does not exist', { photos: ['missing'] }],
+    ['photo with no uploaded_by', { photos: ['ownerless'] }],
+    ['ownerless photo on a request with no user_created', { photos: ['ownerless'], user_created: null }],
+  ]) {
+    const { tables, context, config, assetReads } = setup({ rows: [pendingRow(overrides)], files, env });
+    await runEstimate('req-1', { context, config });
+    const row = tables.estimate_requests[0];
+    check('rejected: ' + label,
+      row.status === 'failed' && row.error === USER_MESSAGES.photos && row.result === null && assetReads.length === 0,
+      JSON.stringify({ status: row.status, error: row.error, assetReads }));
+  }
+
+  const { tables, context, config, assetReads } = setup({ rows: [pendingRow({ photos: ['mine'] })], files });
+  await runEstimate('req-1', { context, config });
+  check('accepted: own photo', tables.estimate_requests[0].status === 'done' && assetReads.join() === 'mine');
 }
 
 {
