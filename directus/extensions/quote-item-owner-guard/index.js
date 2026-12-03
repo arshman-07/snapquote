@@ -16,12 +16,16 @@
  * Phase 3 adds a second link of the same kind: `quotes.estimate_request`
  * (M2O → estimate_requests), which records the AI estimate a quote was built
  * from. Pointing it at someone else's estimate would let a user pull another
- * user's estimate into their own quote, so it gets the same treatment: the
- * estimate is loaded as the caller, and the read scoping on estimate_requests
- * (`user_created = $CURRENT_USER`) decides.
+ * user's estimate into their own quote. Here the owner is compared directly
+ * (`user_created` must be the caller) instead of relying on what the caller can
+ * read, so a wider Read permission never widens what can be linked.
  *
  * Hand-written ESM — no build step. See ../README.md for deployment.
  */
+
+// estimate_requests ids are UUIDs. Anything else is refused before it reaches
+// Postgres, which would answer a malformed one with a 500.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default ({ filter }, { services }) => {
   const { ItemsService } = services;
@@ -37,8 +41,8 @@ export default ({ filter }, { services }) => {
 
   // The estimate link is optional on both create and update: a hand-priced
   // quote has none, and today's app never sends the field at all.
-  filter('quotes.items.create', estimateLinkGuard(ItemsService));
-  filter('quotes.items.update', estimateLinkGuard(ItemsService));
+  filter('quotes.items.create', guardEstimateLink);
+  filter('quotes.items.update', guardEstimateLink);
 };
 
 function guard(ItemsService, { requireQuote }) {
@@ -69,7 +73,7 @@ function guard(ItemsService, { requireQuote }) {
       }
 
       // Plain ids only, for the nested-object reason given in
-      // estimateLinkGuard. Today readOne() happens to refuse an object too
+      // guardEstimateLink. Today readOne() happens to refuse an object too
       // (Directus's key validation fails on Number({...})), but that is an
       // accident of the key check, not a rule this guard should lean on.
       if (!isPlainQuoteId(quoteId)) throw forbidden();
@@ -90,36 +94,34 @@ function isPlainQuoteId(value) {
   return typeof value === 'string' && /^\d+$/.test(value);
 }
 
-function estimateLinkGuard(ItemsService) {
-  return async (payload, _meta, { schema, accountability, database }) => {
-    // Internal/system call — nothing to scope, as above.
-    if (!accountability) return payload;
+async function guardEstimateLink(payload, _meta, { accountability, database }) {
+  // Internal/system call — nothing to scope, as above.
+  if (!accountability) return payload;
 
-    const items = Array.isArray(payload) ? payload : [payload];
-    const links = items.map((item) => item?.estimate_request).filter((id) => id !== undefined && id !== null);
+  const items = Array.isArray(payload) ? payload : [payload];
+  const links = items.map((item) => item?.estimate_request).filter((id) => id !== undefined && id !== null);
 
-    // No estimate linked (or the link being cleared): nothing to check, so
-    // quote writes that don't touch the field are never affected.
-    if (links.length === 0) return payload;
+  // No estimate linked (or the link being cleared): nothing to check, so
+  // quote writes that don't touch the field are never affected.
+  if (links.length === 0) return payload;
 
-    if (!accountability.user) throw forbidden();
+  if (!accountability.user) throw forbidden();
 
-    const estimates = new ItemsService('estimate_requests', { schema, accountability, knex: database });
+  for (const estimateId of links) {
+    // Only a plain id is accepted. Directus also takes a nested object for an
+    // M2O, and `{ "id": "<someone else's uuid>" }` would be linked by
+    // processM2O after a raw existence check, with no permission check at all,
+    // so objects are refused outright, even around the caller's own estimate.
+    if (typeof estimateId !== 'string' || !UUID_PATTERN.test(estimateId)) throw forbidden();
 
-    for (const estimateId of links) {
-      // Only a plain id is accepted. Directus also takes a nested object for
-      // an M2O, and `{ "id": "<someone else's uuid>" }` would be linked by
-      // processM2O after a raw existence check, with no permission check at
-      // all — so anything but a string is refused outright.
-      if (typeof estimateId !== 'string') throw forbidden();
+    const estimate = await database('estimate_requests').select('user_created').where('id', estimateId).first();
 
-      // Throws ForbiddenError when the estimate isn't the caller's, doesn't
-      // exist, or isn't a valid uuid (Directus validates the key first).
-      await estimates.readOne(estimateId, { fields: ['id'] });
-    }
+    // Missing and foreign estimates get the same 403, so the response can't be
+    // used to find out which ids exist.
+    if (estimate?.user_created !== accountability.user) throw forbidden();
+  }
 
-    return payload;
-  };
+  return payload;
 }
 
 /**

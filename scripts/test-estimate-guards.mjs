@@ -278,19 +278,26 @@ console.log('\n— Query discipline —');
 
 // ── quote-item-owner-guard ──────────────────────────────────────────────────
 //
-// The guard reads the linked row through ItemsService as the caller. The
-// stand-in below plays Directus's part: readOne succeeds only for a row the
-// caller owns and throws a 403 otherwise (missing and foreign alike), which
-// is what the read scoping on quotes / estimate_requests does on the server.
+// Parent quotes are read through ItemsService as the caller. The stand-in below
+// plays Directus's part: readOne succeeds only for a row the caller owns and
+// throws a 403 otherwise (missing and foreign alike), which is what the read
+// scoping on quotes does on the server. Estimates are read straight from the
+// database instead (LINK_TABLES), and the guard compares user_created itself.
 // Every id it is asked for is logged in `readCalls`, so tests can tell a
 // rejection by the guard itself from one by the (fake) read.
 
 const ESTIMATE_OF_A = 'aaaaaaaa-4444-4444-8444-444444444444';
 const ESTIMATE_OF_B = 'bbbbbbbb-4444-4444-8444-444444444444';
 const MISSING_ESTIMATE = 'deadbeef-4444-4444-8444-444444444444';
-const OWNERS = {
-  estimate_requests: { [ESTIMATE_OF_A]: USER_A, [ESTIMATE_OF_B]: USER_B },
-  quotes: { 7: USER_A, 8: USER_B },
+const OWNERLESS_ESTIMATE = 'cccccccc-4444-4444-8444-444444444444';
+const ADMIN = { user: 'dddddddd-0000-4000-8000-000000000004', role: 'admin', admin: true };
+const OWNERS = { quotes: { 7: USER_A, 8: USER_B } };
+const LINK_TABLES = {
+  estimate_requests: [
+    { id: ESTIMATE_OF_A, user_created: USER_A },
+    { id: ESTIMATE_OF_B, user_created: USER_B },
+    { id: OWNERLESS_ESTIMATE, user_created: null },
+  ],
 };
 
 const readCalls = [];
@@ -316,7 +323,7 @@ const ownerHandlers = {};
 ownerGuard.default({ filter: (event, fn) => (ownerHandlers[event] = fn) }, { services: { ItemsService: FakeItemsService } });
 
 function link(label, event, payload, expected, accountability = ACC_A) {
-  return expect(label, ownerHandlers[event], payload, expected, { accountability, database: {} });
+  return expect(label, ownerHandlers[event], payload, expected, { accountability, database: createDatabase(LINK_TABLES) });
 }
 
 console.log('\n— Estimate link: legitimate writes (must all be accepted) —');
@@ -333,14 +340,23 @@ await link('internal call, no accountability', 'quotes.items.update', { estimate
   'accepted', null);
 
 console.log('\n— Estimate link: hostile writes (must all be rejected) —');
-await link("create: B's estimate", 'quotes.items.create',
-  { job_type: 'Kitchen', unit: 'ft', estimate_request: ESTIMATE_OF_B }, 403);
-await link("update: B's estimate", 'quotes.items.update', { estimate_request: ESTIMATE_OF_B }, 403);
-await link('update: made-up estimate id', 'quotes.items.update', { estimate_request: MISSING_ESTIMATE }, 403);
-await link("update: nested object naming B's estimate", 'quotes.items.update',
-  { estimate_request: { id: ESTIMATE_OF_B } }, 403);
-await link('update: nested object naming own estimate (only plain ids accepted)', 'quotes.items.update',
-  { estimate_request: { id: ESTIMATE_OF_A } }, 403);
+for (const [action, fields] of [['create', { job_type: 'Kitchen', unit: 'ft' }], ['update', {}]]) {
+  const attack = (label, estimate_request, accountability) =>
+    link(`${action}: ${label}`, `quotes.items.${action}`, { ...fields, estimate_request }, 403, accountability);
+
+  const foreign = await attack("B's estimate", ESTIMATE_OF_B);
+  const missing = await attack('made-up estimate id', MISSING_ESTIMATE);
+  record(`${action}: foreign and made-up ids get the same response`, foreign.detail === missing.detail, missing.detail);
+
+  await attack("nested object naming B's estimate", { id: ESTIMATE_OF_B });
+  await attack('nested object naming a made-up estimate', { id: MISSING_ESTIMATE });
+  await attack('nested object naming own estimate (only plain ids accepted)', { id: ESTIMATE_OF_A });
+  await attack("B's estimate in an array", [ESTIMATE_OF_B]);
+  await attack('malformed id', 'not-a-uuid');
+  await attack('estimate nobody owns', OWNERLESS_ESTIMATE);
+  // An admin can read every estimate, but still may only link their own.
+  await attack("admin linking B's estimate", ESTIMATE_OF_B, ADMIN);
+}
 await link('update: unauthenticated with a link', 'quotes.items.update', { estimate_request: ESTIMATE_OF_A },
   403, ANONYMOUS);
 await link("batch: one row linking B's estimate rejects the batch", 'quotes.items.create',

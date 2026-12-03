@@ -419,9 +419,9 @@ probe "READ new quotes fields (estimate link, ranges)" 200 GET "/items/quotes?li
 # Estimate link ownership (quote-item-owner-guard): a quote may only point at
 # the caller's own estimate. Runs on the probe-created quote from Group B so no
 # real quote is touched, and reuses the two estimates created above. Needs
-# quotes Update on `estimate_request`, granted at the section 2 deployment: a
-# 403 on the first probe before then is that missing permission. A 200 on the
-# second means the guard isn't loaded.
+# quotes Create and Update on `estimate_request`, granted at the section 2
+# deployment: a 403 on an "own estimate" probe is that missing permission. A 200
+# on any of the others means the box runs an old copy of the guard.
 if [[ -z "$CREATED_QUOTE" || -z "$ESTIMATE_A" || -z "$ESTIMATE_B" ]]; then
   printf '  \033[31mFAIL\033[0m  %-52s -> setup failed (missing quote or estimates)\n' "estimate link probes"; ((fail++))
 else
@@ -430,6 +430,19 @@ else
   # A nested object would be linked by Directus without any read check, so
   # the guard refuses anything but a plain id.
   probe "PATCH own quote -> {id: B's estimate}"    403\|404 PATCH "/items/quotes/$CREATED_QUOTE" "$TOKEN_A" "{\"estimate_request\":{\"id\":\"$ESTIMATE_B\"}}"
+
+  # The same link made at creation. Any quote that does get created is deleted.
+  # The made-up id must look exactly like a foreign one, so it's a 403 too.
+  link_create() { # DESC  EXPECTED_REGEX  ESTIMATE_REQUEST_JSON
+    probe "$1" "$2" POST "/items/quotes?fields=id" "$TOKEN_A" "{\"job_type\":\"probe-link\",\"unit\":\"ft\",\"estimate_request\":$3}"
+    local id
+    id="$(first_id < "$TMP")"
+    [[ -n "$id" ]] && curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $TOKEN_A" "$BASE_URL/items/quotes/$id"
+  }
+  link_create "POST quote -> own estimate"         200 "\"$ESTIMATE_A\""
+  link_create "POST quote -> B's estimate"         403 "\"$ESTIMATE_B\""
+  link_create "POST quote -> {id: B's estimate}"   403 "{\"id\":\"$ESTIMATE_B\"}"
+  link_create "POST quote -> made-up estimate"     403 '"00000000-0000-4000-8000-000000000001"'
 fi
 
 echo
@@ -506,6 +519,24 @@ fi
 upload "POST file claiming B uploaded it"        403 "$TOKEN_A" forged.jpg image/jpeg "uploaded_by=$USER_B" < <(base64 -d <<< "$TINY_JPEG")
 upload "POST disallowed type (text/plain)"       400 "$TOKEN_A" notes.txt  text/plain <<< "probe"
 upload "POST oversized image (${OVERSIZE_MB} MB)"            413 "$TOKEN_A" huge.jpg   image/jpeg < <(head -c $((OVERSIZE_MB * 1024 * 1024)) /dev/zero)
+
+# /files/import makes the server fetch a URL, so anyone who can upload could use
+# it to read pages on the server itself or the LAN. IMPORT_IP_DENY_LIST blocks it
+# (503). Directus also answers 503 when it simply can't reach the URL, so both
+# targets have to be up for a PASS to mean anything. A 200/204 means it's open.
+IMPORT_NAME="${PROBE_FILE_PREFIX}import-$$.txt"
+for import_url in http://localhost:8055/server/ping http://192.168.1.116:8056/server/ping; do
+  probe "IMPORT ${import_url#http://}" 403\|503 POST /files/import "$TOKEN_A" \
+    "{\"url\":\"$import_url\",\"data\":{\"filename_download\":\"$IMPORT_NAME\"}}"
+done
+# Only an explicitly empty list passes; an error response proves nothing.
+IMPORTED="$(curl -s -g -H "Authorization: Bearer $TOKEN_A" \
+  "$BASE_URL/files?limit=-1&fields=id&filter[filename_download][_eq]=$IMPORT_NAME")"
+if [[ "$IMPORTED" == *'"data":[]'* ]]; then
+  printf '  \033[32mPASS\033[0m  %-52s -> none\n' "rejected imports left no file row"; ((pass++))
+else
+  printf '  \033[31mFAIL\033[0m  %-52s -> %s\n' "rejected imports left no file row" "${IMPORTED:0:120}"; ((fail++))
+fi
 
 echo "  -- removing leftover probe files (none expected when everything passes) --"
 sweep_files "$TOKEN_A"
