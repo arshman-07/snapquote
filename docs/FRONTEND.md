@@ -21,7 +21,7 @@
 | Server data fetching/caching | `@tanstack/react-query` | 2 |
 | Forms + validation | `react-hook-form` + `zod` | 2 |
 | Local/UI state (if needed) | `zustand` | 2 |
-| Image capture | `expo-image-picker` (+ `expo-camera`) | 3 |
+| Image capture | `expo-image-picker` + `expo-image-manipulator` + `expo-file-system` (installed 2026-12-03, branch `photo-p1`) | 3 |
 
 > **Phase 1 rule:** purely static. Hard-coded sample data, no network calls, no data
 > libraries. Focus on layout and feel first.
@@ -31,7 +31,7 @@
 | Screen | Purpose | Status |
 |---|---|---|
 | New Quote (Dimensions) | Form for dimensions + room/job type | ✅ Built (Phase 1) |
-| Photo capture | Take/upload an image of the area (placeholder) | ✅ Built (Phase 1, no real capture) |
+| Photo capture | Take/choose up to 3 photos, uploaded to Directus | 🟡 Built 2026-12-03 (P1, branch `photo-p1`), not device-checked |
 | Materials | Brief → 3 tiered packages (budget/standard/premium) | ✅ Built (Phase 1, mock data) |
 | Labour | Days on site × daily rate (USD) | ✅ Built (Phase 1) |
 | Quote summary | Rough total, broken down (materials + labour) + optional quote name | ✅ Built (Phase 1) |
@@ -47,7 +47,7 @@
 - Order: **Dimensions → Photo → Materials → Labour → Summary**. "Done" clears the draft and
   returns home via `router.dismissTo('/index')`.
 - **Shared state:** `QuoteDraftProvider` (`src/context/quote-draft.tsx`) holds one `QuoteDraft`
-  (dimensions, photo flag, selected material IDs, labour). Steps read/write it via `useQuoteDraft()`
+  (dimensions, photos, selected material IDs, labour). Steps read/write it via `useQuoteDraft()`
   — no param threading, no global store (respects the Phase-1 "no zustand yet" rule). Derived
   values (area, materials/labour/total) are exported helpers alongside it.
 - **Shared UI:** `quote-step-screen` (step frame: progress, heading, scroll body, **pinned
@@ -160,6 +160,35 @@ data screen has loading / empty (with an action) / error (with Retry) / offline;
 at the largest Larger Text size; Reduce Motion respected; no colours outside `theme.ts`.
 
 ## Decisions log
+
+- **2026-12-03:** **Real photos on the Photo step (Phase 3 P1), branch `photo-p1` off
+  `ui-rebuild`.** The maintainer's photo-plan decisions: section 2 deploy + P1 now, P2 next;
+  upload on pick. Built on top of `ui-rebuild` because the rebuild rewrote `photo.tsx`.
+  - `QuoteDraft.photoAdded: boolean` → `photos: DraftPhoto[]`
+    (`{ key, localUri, fileId, status: 'uploading' | 'uploaded' | 'failed' }`), max
+    `MAX_PHOTOS` (3, the server's limit). `updateDraft` also takes a function of the latest
+    draft, which async uploads need so they don't overwrite edits made while they ran.
+  - The dirty checks (`isDraftDirty`, `isQuoteDirty`) compare fields with `sameDraftValue`,
+    which compares `photos` by key, since the array is rebuilt on every change.
+  - `src/lib/photo-upload.ts`: `uploadPhoto` shrinks to ≤ 1600 px JPEG (quality 0.8) with
+    `ImageManipulator.manipulate(uri, { maxWidth, maxHeight })` (also converts HEIC), then
+    `uploadFiles` as the signed-in user, so Directus sets `uploaded_by`. **The file part is an
+    `expo-file-system` `File`, not React Native's `{ uri, name, type }` object:** SDK 58 makes
+    `expo/fetch` the global `fetch`, and it throws on uri parts (found by the review; Expo's
+    own test covers it). `deletePhoto` is best effort. Files go to the root folder; no
+    `quote-photos` folder (it would need a folder id and an admin step for no benefit yet).
+  - Photo step: empty state's dashed area opens the library; Take photo / Choose from library
+    (multi-select, limited to the slots left). Each photo is a row: thumbnail, a worded status
+    badge (Uploading… / Uploaded / Upload failed in `danger`), Retry on failure, Remove. Remove
+    deletes the uploaded file; a photo removed mid-upload is deleted when its upload lands.
+    The in-flight and removed-mid-upload sets live at module scope, so they survive the screen
+    unmounting, and a double-tapped Retry can't start two uploads. Status badges are worded
+    and neutral (failed is `danger`), not the plan's amber/green: the palette has neither and
+    the accent is reserved.
+    Camera refused → a message with Open Settings. The library uses the system picker, which
+    needs no permission. Continue is never blocked.
+  - Left for later: photos on a reopened saved quote (P2's estimate link) and cleaning up
+    files from drafts that were discarded mid-flow.
 
 - **2026-10-28:** **Upgraded SDK 57 → 58 on `ui-rebuild`.** We didn't choose this one either.
   Expo Go updated itself on the maintainer's phone and stopped opening SDK 57 projects. The
@@ -370,7 +399,7 @@ at the largest Larger Text size; Reduce Motion respected; no colours outside `th
   - **`draftFromQuote`** in `quote-payload.ts`, next to `buildQuotePayload` so the two
     directions can't drift. Two fields don't round-trip by design: `jobTypeId` (quotes store
     the room type's *name*, not the `room_types` id — the Dimensions step already falls back to
-    matching chips by name) and `photoAdded` (never persisted).
+    matching chips by name) and `photos` (not linked to saved quotes until P2; was `photoAdded`).
   - **`status` moved into the draft** from Summary-local state, so reopening a final quote
     restores the toggle instead of silently resetting it to draft. `buildQuotePayload` lost its
     `status` argument and reads `draft.status`.

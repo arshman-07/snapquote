@@ -7,6 +7,21 @@ import {
   type MaterialTier,
 } from '@/constants/materials-mock';
 
+// Up to 3 photos of the room (OQ #4), matching the server's limit.
+export const MAX_PHOTOS = 3;
+
+// One photo on the Photo step. It's shown from `localUri` straight away while
+// it's shrunk and uploaded in the background; `fileId` is the Directus file id
+// once that lands, which is what an estimate request will send.
+export type DraftPhoto = {
+  // Stable id for list keys and for matching an upload's result back to this
+  // photo (the user may remove or retry others while it's in flight).
+  key: string;
+  localUri: string;
+  fileId: string | null;
+  status: 'uploading' | 'uploaded' | 'failed';
+};
+
 // The single draft the whole wizard reads from and writes to. Dimensions are
 // kept as raw strings so the TextInputs stay controlled while the user types
 // (including partial / empty values). Everything starts empty.
@@ -24,9 +39,8 @@ export type QuoteDraft = {
   length: string;
   width: string;
   height: string;
-  // Phase 1 has no real camera capture — this just records that the user
-  // tapped through the (placeholder) photo step.
-  photoAdded: boolean;
+  // Photos of the space, in the order they were added. Optional.
+  photos: DraftPhoto[];
   // Free-text description of the work, fed to the (future) AI material lookup.
   materialBrief: string;
   // Optional US ZIP for regional pricing (placeholder in Phase 1).
@@ -50,7 +64,7 @@ const INITIAL_DRAFT: QuoteDraft = {
   length: '',
   width: '',
   height: '',
-  photoAdded: false,
+  photos: [],
   materialBrief: '',
   materialZip: '',
   selectedTier: null,
@@ -61,8 +75,10 @@ const INITIAL_DRAFT: QuoteDraft = {
 
 type QuoteDraftContextValue = {
   draft: QuoteDraft;
-  // Merge a partial update into the draft.
-  updateDraft: (patch: Partial<QuoteDraft>) => void;
+  // Merge a partial update into the draft. Pass a function to compute the
+  // patch from the latest draft (async work like photo uploads must, or it
+  // would overwrite changes made while it was running).
+  updateDraft: (patch: Partial<QuoteDraft> | ((draft: QuoteDraft) => Partial<QuoteDraft>)) => void;
   // Clear everything (e.g. after finishing or abandoning a quote).
   reset: () => void;
   // Set when the wizard is editing an already-saved quote rather than creating
@@ -79,7 +95,8 @@ export function QuoteDraftProvider({ children }: { children: ReactNode }) {
   const [editingId, setEditingId] = useState<number | null>(null);
 
   const updateDraft = useCallback(
-    (patch: Partial<QuoteDraft>) => setDraft((d) => ({ ...d, ...patch })),
+    (patch: Partial<QuoteDraft> | ((draft: QuoteDraft) => Partial<QuoteDraft>)) =>
+      setDraft((d) => ({ ...d, ...(typeof patch === 'function' ? patch(d) : patch) })),
     [],
   );
 
@@ -117,8 +134,18 @@ export function useQuoteDraft() {
 // so undoing an edit (e.g. clearing a typed dimension) correctly reads as clean.
 export function isDraftDirty(draft: QuoteDraft): boolean {
   return (Object.keys(INITIAL_DRAFT) as (keyof QuoteDraft)[]).some(
-    (key) => draft[key] !== INITIAL_DRAFT[key],
+    (key) => !sameDraftValue(draft[key], INITIAL_DRAFT[key]),
   );
+}
+
+// Field equality for the dirty checks. Every field is a primitive except
+// `photos`, which is rebuilt on each change, so it's compared by which photos
+// it holds (their keys, in order) rather than by array identity.
+export function sameDraftValue(a: QuoteDraft[keyof QuoteDraft], b: QuoteDraft[keyof QuoteDraft]) {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((photo, i) => photo.key === b[i].key);
+  }
+  return a === b;
 }
 
 // ---- Derived values -------------------------------------------------------

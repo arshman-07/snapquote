@@ -40,6 +40,14 @@
       ],
       "expo-secure-store",
       "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SnapQuote uses photos you pick so the estimate can see the space you're quoting.",
+          "cameraPermission": "SnapQuote uses the camera to photograph the space you're quoting.",
+          "microphonePermission": false
+        }
+      ],
       "expo-status-bar",
       "expo-web-browser"
     ],

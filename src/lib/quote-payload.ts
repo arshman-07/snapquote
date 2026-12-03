@@ -82,7 +82,8 @@ export function buildQuotePayload(draft: QuoteDraft): QuotePayload {
 //  - `jobTypeId` — quotes store the room type's *name*, not the room_types id,
 //    so this comes back null. The Dimensions step already falls back to
 //    matching chips by name, so selection still restores correctly.
-//  - `photoAdded` — never persisted (Phase 1 has no real capture).
+//  - `photos` — not linked to saved quotes yet (that arrives with the estimate
+//    link in P2), so a reopened quote starts with none.
 export function draftFromQuote(quote: Quote): QuoteDraft {
   const str = (n: number | null) => (n === null ? '' : String(n));
 
@@ -94,7 +95,7 @@ export function draftFromQuote(quote: Quote): QuoteDraft {
     length: str(quote.length),
     width: str(quote.width),
     height: str(quote.height),
-    photoAdded: false,
+    photos: [],
     materialBrief: quote.material_brief ?? '',
     materialZip: quote.material_zip ?? '',
     selectedTier: quote.selected_tier,

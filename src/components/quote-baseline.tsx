@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-import { isDraftDirty, type QuoteDraft } from '@/context/quote-draft';
+import { isDraftDirty, sameDraftValue, type QuoteDraft } from '@/context/quote-draft';
 
 /**
  * The draft the wizard started from when editing a saved quote — the quote as
@@ -26,6 +26,6 @@ export function useQuoteBaseline() {
 export function isQuoteDirty(draft: QuoteDraft, baseline: QuoteDraft | null): boolean {
   if (baseline === null) return isDraftDirty(draft);
   return (Object.keys(baseline) as (keyof QuoteDraft)[]).some(
-    (key) => draft[key] !== baseline[key],
+    (key) => !sameDraftValue(draft[key], baseline[key]),
   );
 }

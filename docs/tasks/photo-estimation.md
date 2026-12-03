@@ -22,7 +22,7 @@ refine or add to the estimate.
 > action. Continue stays enabled since the photo is skippable. Layout telegraphs the eventual
 > capture UX so Phase 3 can swap in `expo-image-picker` without changing it.
 
-## Phase 3 plan (drafted 2026-10-14, NOT yet approved)
+## Phase 3 plan (drafted 2026-10-14, approved 2026-12-03)
 
 The server side is already built (estimate-requests extension, section 2): `guards.js` checks
 photo ownership, type and size on each request, and `photos.js` resizes them and sends them
@@ -45,7 +45,7 @@ P2 needs section 2 deployed (`tasks/phase3-section2-deploy.md`) before it can be
    - Nothing for Public.
 2. **Packages:** `expo-image-picker` (camera and library, works in Expo Go) and
    `expo-image-manipulator` (resizing), installed with `npx expo install` and checked against
-   the SDK 57 docs. Camera and photo-library permission wording goes in `app.json`.
+   the SDK 58 docs. Camera and photo-library permission wording goes in `app.json`.
 3. **Draft shape:** replace `photoAdded: boolean` with `photos: DraftPhoto[]`
    (`{ localUri, fileId, status: 'uploading' | 'uploaded' | 'failed' }`). Only
    `quote-payload.ts` references `photoAdded` today.
@@ -58,8 +58,9 @@ P2 needs section 2 deployed (`tasks/phase3-section2-deploy.md`) before it can be
    - The upload starts in the background as soon as a photo is picked, so Continue is never
      blocked. Photos stay optional.
    - Permission denied → a short message with a link to Settings.
-5. **Upload helper:** `src/lib/upload-photo.ts` uses the SDK's `uploadFiles` with React
-   Native `FormData`, signed in as the user, into a `quote-photos` folder.
+5. **Upload helper:** `src/lib/photo-upload.ts` uses the SDK's `uploadFiles` with React
+   Native `FormData`, signed in as the user. (Built without the `quote-photos` folder: it
+   needs a folder id and an admin step, and nothing reads by folder yet.)
 6. **Left for later:** showing photos when a saved quote is reopened (needs P2's estimate
    link), and cleaning up photos from abandoned drafts.
 7. **Checks:**
@@ -68,12 +69,52 @@ P2 needs section 2 deployed (`tasks/phase3-section2-deploy.md`) before it can be
      refused, remove, airplane mode → Retry, permission denied.
    - Confirm `uploaded_by` is set on the file in Directus.
 
-### Decisions pending (the maintainer decides 2026-10-15)
+### Decisions (maintainer, 2026-12-03)
 
-1. **Scope:** deploy section 2 + P1 (recommended), or P1 + P2 together.
-2. **Upload timing:** on pick (recommended) or on "Get estimate".
-3. **Who builds it:** directly (recommended; it's one connected change across about 5 files)
-   or subagents with review.
+1. **Scope:** deploy section 2 + P1 now; P2 next.
+2. **Upload timing:** on pick.
+3. **Who builds it:** built directly, then a fresh reviewer subagent read the diff.
+
+### P1 — built 2026-12-03 (branch `photo-p1`, off `ui-rebuild`)
+
+Built on `ui-rebuild` because the rebuild rewrote `photo.tsx`; it merges after `ui-rebuild`.
+lint and `tsc` are clean. **Nothing below has been verified on a device.**
+
+Files: `src/app/(quote)/photo.tsx`, `src/lib/photo-upload.ts` (new),
+`src/context/quote-draft.tsx`, `src/components/quote-baseline.tsx`, `src/lib/quote-payload.ts`,
+`app.json` (picker permission strings; mic permission off), `package.json`
+(`expo-image-picker`, `expo-image-manipulator`, `expo-file-system`).
+
+Review (fresh subagent) found one blocker, now fixed: SDK 58's `expo/fetch` rejects React
+Native's `{ uri, name, type }` FormData parts, so the photo is sent as an `expo-file-system`
+`File`. Its smaller findings were fixed too: upload state survives the screen unmounting, no
+double Retry, a hard cap at 3, an error on an empty upload response, and native image handles
+are always released.
+
+**Maintainer steps:**
+
+- [ ] **Directus admin — App User policy → `directus_files`:**
+  - **Create:** All access, or field-limited to at least `storage`, `filename_download`,
+    `type`, `filesize`, `title`, `folder`. If uploads then fail with 403, widen it.
+  - **Read:** custom filter `uploaded_by` *Equals* `$CURRENT_USER`.
+  - **Delete:** the same filter.
+  - **Update:** none. **Public:** none.
+  - Save, reopen, confirm it stuck.
+- [ ] **Phone (Expo Go), on the Photo step:**
+  - Take photo: the camera opens, the photo shows as "Uploading…" then "Uploaded".
+  - Choose from library: multi-pick 3; the picker won't let you pick more than the slots left.
+  - With 3 photos the add buttons are replaced by "That's the maximum of 3 photos".
+  - Remove one: it disappears, and in the admin the file is gone from File Library.
+  - Airplane mode → pick a photo → "Upload failed" + Retry; airplane mode off → Retry →
+    "Uploaded".
+  - Deny the camera (Settings → Expo Go → Camera off) → Take photo shows the message;
+    Open Settings goes to Settings.
+  - Cancel the wizard with photos added → the discard prompt appears. Add then remove all
+    photos on a fresh quote → Cancel closes without the prompt.
+  - Larger Text at max: the Retry / Remove buttons wrap under the status, nothing clips.
+  - VoiceOver: each row reads "Photo N", the status, then Retry / Remove photo N.
+- [ ] **Admin:** an uploaded file has `uploaded_by` = your user, type `image/jpeg`, and is a
+  few hundred KB with a long side of ≤ 1600 px.
 
 ## Later
 
@@ -89,4 +130,5 @@ P2 needs section 2 deployed (`tasks/phase3-section2-deploy.md`) before it can be
 ## Status
 
 - [x] Phase 1: placeholder capture screen built (2026-06-29)
-- [ ] Later: real capture (`expo-image-picker`/`expo-camera`), upload to Directus, feed into AI
+- [x] P1: real capture + upload to Directus, built 2026-12-03 on `photo-p1` (not device-checked)
+- [ ] P2: Materials step sends photo ids with `estimate_requests` (needs section 2 deployed)
